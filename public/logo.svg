@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="rs-bg" x1="96" y1="64" x2="928" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B192C" />
+      <stop offset="52%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#172554" />
+    </linearGradient>
+    <radialGradient id="rs-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(720 260) rotate(130) scale(640)">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.32" />
+      <stop offset="60%" stop-color="#0284C7" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="rs-border" x1="120" y1="80" x2="900" y2="940" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.55" />
+      <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#34D399" stop-opacity="0.45" />
+    </linearGradient>
+    <linearGradient id="rs-chevron" x1="250" y1="310" x2="540" y2="710" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#BAE6FD" />
+      <stop offset="45%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#0284C7" />
+    </linearGradient>
+    <linearGradient id="rs-cursor" x1="510" y1="650" x2="770" y2="700" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6EE7B7" />
+      <stop offset="100%" stop-color="#10B981" />
+    </linearGradient>
+    <linearGradient id="rs-rain" x1="540" y1="180" x2="850" y2="540" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.55" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded squircle base -->
+  <rect x="48" y="48" width="928" height="928" rx="224" fill="url(#rs-bg)" />
+  <rect x="48" y="48" width="928" height="928" rx="224" fill="url(#rs-glow)" />
+  <rect x="58" y="58" width="908" height="908" rx="214" stroke="url(#rs-border)" stroke-width="12" />
+
+  <!-- Subtle diagonal rain / data-stream streaks -->
+  <line x1="628" y1="218" x2="528" y2="368" stroke="url(#rs-rain)" stroke-width="34" stroke-linecap="round" opacity="0.85" />
+  <line x1="752" y1="242" x2="618" y2="444" stroke="url(#rs-rain)" stroke-width="34" stroke-linecap="round" opacity="0.95" />
+  <line x1="824" y1="362" x2="718" y2="522" stroke="url(#rs-rain)" stroke-width="34" stroke-linecap="round" opacity="0.72" />
+  <circle cx="576" cy="508" r="21" fill="#38BDF8" opacity="0.9" />
+
+  <!-- Terminal chevron '>' -->
+  <path
+    d="M266 336L476 512L266 688"
+    stroke="url(#rs-chevron)"
+    stroke-width="78"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Glowing terminal cursor '_' -->
+  <line
+    x1="518"
+    y1="688"
+    x2="758"
+    y2="688"
+    stroke="url(#rs-cursor)"
+    stroke-width="74"
+    stroke-linecap="round"
+  />
+</svg>

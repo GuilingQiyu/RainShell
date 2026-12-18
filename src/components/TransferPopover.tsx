@@ -1,0 +1,95 @@
+import React from "react";
+import { FolderOpen, Settings, Trash2, Upload, Download } from "lucide-react";
+import type { TransferEvent } from "../types";
+import { api, formatSpeed } from "../services/tauriApi";
+
+interface Props {
+  open: boolean;
+  transfers: TransferEvent[];
+  downloadDir: string;
+  onChangeDownloadDir: (dir: string) => void;
+  onClearFinished: () => void;
+}
+
+export const TransferPopover: React.FC<Props> = ({
+  open,
+  transfers,
+  downloadDir,
+  onChangeDownloadDir,
+  onClearFinished,
+}) => {
+  if (!open) return null;
+
+  return (
+    <div className="fixed right-3 top-10 z-50 w-80 rounded-lg border border-slate-300 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+      <div className="flex items-center justify-between border-b border-slate-200 px-3 py-2 text-xs dark:border-slate-700">
+        <span className="font-semibold">传输任务 ({transfers.length})</span>
+        <div className="flex items-center gap-1.5">
+          <button
+            title="打开下载目录"
+            onClick={() => api.openLocalFolder(downloadDir).catch(() => {})}
+            className="rounded p-1 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <FolderOpen className="h-3.5 w-3.5 text-sky-600" />
+          </button>
+          <button
+            title="修改下载目录"
+            onClick={async () => {
+              const dir = await api.pickDirectory("选择默认下载文件夹");
+              if (dir) onChangeDownloadDir(dir);
+            }}
+            className="rounded p-1 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <Settings className="h-3.5 w-3.5" />
+          </button>
+          <button
+            title="清除已完成"
+            onClick={onClearFinished}
+            className="rounded p-1 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <Trash2 className="h-3.5 w-3.5 text-slate-400" />
+          </button>
+        </div>
+      </div>
+
+      <div className="border-b border-slate-100 bg-slate-50 px-3 py-1 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-800/60">
+        下载路径: <span className="font-mono">{downloadDir}</span>
+      </div>
+
+      <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+        {transfers.length === 0 ? (
+          <div className="py-8 text-center text-xs text-slate-400">暂无传输任务</div>
+        ) : (
+          transfers.map((t) => {
+            const pct = t.totalBytes > 0 ? Math.min(100, (t.transferredBytes / t.totalBytes) * 100) : 100;
+            return (
+              <div key={t.id} className="px-3 py-2 text-xs">
+                <div className="mb-1 flex items-center justify-between">
+                  <span className="flex items-center gap-1 truncate font-medium">
+                    {t.direction === "upload" ? (
+                      <Upload className="h-3 w-3 text-sky-600" />
+                    ) : (
+                      <Download className="h-3 w-3 text-emerald-600" />
+                    )}
+                    {t.fileName}
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-500">
+                    {pct.toFixed(1)}% · {formatSpeed(t.speedBps)}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded bg-slate-200 dark:bg-slate-700">
+                  <div
+                    className={`h-full ${
+                      t.status === "completed" ? "bg-emerald-500" : "bg-sky-500"
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+};

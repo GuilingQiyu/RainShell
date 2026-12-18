@@ -1,0 +1,55 @@
+[package]
+name = "rainshell"
+version = "0.1.1"
+description = "RainShell - Modern cross-platform SSH, SFTP & Server Diagnostics client built with Tauri 2.0 + Rust + React"
+authors = ["RainShell Contributors"]
+license = "AGPL-3.0-or-later"
+edition = "2021"
+
+[lib]
+name = "rainshell_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+anyhow = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "5"
+parking_lot = "0.12"
+async-trait = "0.1"
+base64 = "0.22"
+regex = "1"
+
+# Async SSH & SFTP stack (pure Rust, no JVM / libssh2 C-binding pain)
+russh = "0.46"
+russh-keys = "0.46"
+russh-sftp = "2.0"
+
+# HTTP client for RDAP / GeoIP lookup in Traceroute
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+# Pure-Rust tar.gz archive packing for folder upload/download
+tar = "0.4"
+flate2 = "1.0"
+
+# Lightweight local credential encryption
+aes-gcm = "0.10"
+sha2 = "0.10"
+rand = "0.8"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

@@ -1,0 +1,132 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
+import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import type {
+  AppSettings,
+  AppStateStore,
+  ConnectionFolder,
+  ConnectionProfile,
+  NetworkConnectionEntry,
+  ProcessDetail,
+  QuickCommand,
+  QuickCommandGroup,
+  ServerMetrics,
+  SftpListResult,
+  SpeedTestProgress,
+  SystemInfoDetail,
+  TracerouteReport,
+  TransferEvent,
+} from "../types";
+
+export const isTauriEnv = (): boolean =>
+  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  const idx = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  const val = bytes / Math.pow(1024, idx);
+  return `${val >= 100 ? val.toFixed(0) : val.toFixed(1)} ${units[idx]}`;
+}
+
+export function formatSpeed(bps: number): string {
+  return `${formatBytes(bps)}/s`;
+}
+
+export function formatMbps(bps: number): string {
+  return `${((bps * 8) / 1_000_000).toFixed(1)} Mbps`;
+}
+
+export const api = {
+  getAppState: () => invoke<AppStateStore>("get_app_state"),
+  saveConnection: (profile: ConnectionProfile) =>
+    invoke<ConnectionProfile>("save_connection", { profile }),
+  deleteConnection: (id: string) => invoke<void>("delete_connection", { id }),
+  createFolder: (name: string, parentId?: string | null) =>
+    invoke<ConnectionFolder>("create_folder", { name, parentId }),
+  deleteFolder: (id: string) => invoke<void>("delete_folder", { id }),
+  saveQuickCommand: (cmd: QuickCommand) =>
+    invoke<QuickCommand>("save_quick_command", { cmd }),
+  deleteQuickCommand: (id: string) => invoke<void>("delete_quick_command", { id }),
+  createCommandGroup: (name: string) =>
+    invoke<QuickCommandGroup>("create_command_group", { name }),
+  deleteCommandGroup: (id: string) => invoke<void>("delete_command_group", { id }),
+  clearRecentConnections: () => invoke<void>("clear_recent_connections"),
+  updateSettings: (settings: AppSettings) =>
+    invoke<void>("update_settings", { settings }),
+
+  sshConnect: (sessionId: string, connectionId: string, cols: number, rows: number) =>
+    invoke<void>("ssh_connect", { sessionId, connectionId, cols, rows }),
+  sshDisconnect: (sessionId: string) => invoke<void>("ssh_disconnect", { sessionId }),
+  sshWrite: (sessionId: string, data: string) => invoke<void>("ssh_write", { sessionId, data }),
+  sshResize: (sessionId: string, cols: number, rows: number) =>
+    invoke<void>("ssh_resize", { sessionId, cols, rows }),
+
+  getServerMetrics: (sessionId: string) =>
+    invoke<ServerMetrics>("get_server_metrics", { sessionId }),
+  getSystemInfo: (sessionId: string) =>
+    invoke<SystemInfoDetail>("get_system_info", { sessionId }),
+  listProcesses: (sessionId: string) =>
+    invoke<ProcessDetail[]>("list_processes", { sessionId }),
+  killProcess: (sessionId: string, pid: number, force: boolean) =>
+    invoke<void>("kill_process", { sessionId, pid, force }),
+  listNetworkConnections: (sessionId: string) =>
+    invoke<NetworkConnectionEntry[]>("list_network_connections", { sessionId }),
+  runTraceroute: (targetHost: string) =>
+    invoke<TracerouteReport>("run_traceroute", { targetHost }),
+  runSpeedTest: (sessionId: string, sizeMb: number) =>
+    invoke<SpeedTestProgress>("run_speed_test", { sessionId, sizeMb }),
+
+  sftpListDir: (sessionId: string, path?: string) =>
+    invoke<SftpListResult>("sftp_list_dir", { sessionId, path: path ?? null }),
+  sftpUpload: (sessionId: string, localPath: string, remoteDir: string) =>
+    invoke<TransferEvent>("sftp_upload", { sessionId, localPath, remoteDir }),
+  sftpDownload: (sessionId: string, remotePath: string, localDir?: string) =>
+    invoke<TransferEvent>("sftp_download", {
+      sessionId,
+      remotePath,
+      localDir: localDir ?? null,
+    }),
+  sftpUploadPacked: (
+    sessionId: string,
+    localPath: string,
+    remoteDir: string,
+    autoExtract: boolean
+  ) =>
+    invoke<TransferEvent>("sftp_upload_packed", {
+      sessionId,
+      localPath,
+      remoteDir,
+      autoExtract,
+    }),
+  sftpDownloadPacked: (sessionId: string, remotePath: string, localDir?: string) =>
+    invoke<TransferEvent>("sftp_download_packed", {
+      sessionId,
+      remotePath,
+      localDir: localDir ?? null,
+    }),
+  sftpFileAction: (sessionId: string, action: string, path: string, arg?: string) =>
+    invoke<void>("sftp_file_action", { sessionId, action, path, arg: arg ?? null }),
+
+  pickFile: async (title = "选择文件"): Promise<string | null> => {
+    const selected = await open({ title, multiple: false, directory: false });
+    return typeof selected === "string" ? selected : null;
+  },
+  pickDirectory: async (title = "选择文件夹"): Promise<string | null> => {
+    const selected = await open({ title, multiple: false, directory: true });
+    return typeof selected === "string" ? selected : null;
+  },
+  openLocalFolder: (path: string) => openPath(path),
+  openExternalUrl: (url: string) =>
+    isTauriEnv() ? openUrl(url) : Promise.resolve(void window.open(url, "_blank", "noopener,noreferrer")),
+
+  onSshOutput: (sessionId: string, cb: (chunk: string) => void): Promise<UnlistenFn> =>
+    listen<string>(`ssh-output-${sessionId}`, (e) => cb(e.payload)),
+  onSshClosed: (sessionId: string, cb: () => void): Promise<UnlistenFn> =>
+    listen<boolean>(`ssh-closed-${sessionId}`, () => cb()),
+  onTransferProgress: (cb: (evt: TransferEvent) => void): Promise<UnlistenFn> =>
+    listen<TransferEvent>("sftp-transfer-progress", (e) => cb(e.payload)),
+  onSpeedTestProgress: (cb: (evt: SpeedTestProgress) => void): Promise<UnlistenFn> =>
+    listen<SpeedTestProgress>("speedtest-progress", (e) => cb(e.payload)),
+};
