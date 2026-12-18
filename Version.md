@@ -1,5 +1,21 @@
 # RainShell 版本发布记录 (Version History)
 
+## v0.1.2 (2026-12-18)
+
+### 新增特性
+- **`~/.ssh` 配置与密钥智能导入 (`ssh/import.rs` + `SshImportModal.tsx`)**：
+  - 支持一键扫描 `~/.ssh`（或自定义目录）下的 `config`（含 `Include` 子配置文件与 `Host *` 默认继承）、`known_hosts`（非哈希条目与 `[host]:port` 解析）及本地私钥文件（仅检测协议头标识，不存储私钥明文）。
+  - 自动映射 `HostName`、`Port`、`User`、`IdentityFile`、`ServerAliveInterval`、`LocalForward` / `DynamicForward` 隧道及 `ProxyCommand` 代理规则，支持去重合并、按来源筛选、批量归属文件夹与覆盖用户/私钥配置。
+- **全面 Windows 与 macOS 跨平台支持 (`platform.rs` + `TitleBar.tsx`)**：
+  - **macOS 适配**：自拟标题栏在 macOS 上自动渲染左置红黄绿三色交通灯窗口按钮；通过 `ioreg` 读取 `IOPlatformUUID` 派生本地加密保险箱密钥；修复 BSD `ping -W` 毫秒参数差异与 `.app` 环境下 `PATH` 寻址；包标识符调整为 `cn.rainshell.desktop`。
+  - **Windows 适配**：所有后台命令（`ping.exe`、`tracert.exe`、`reg`）启用 `CREATE_NO_WINDOW` 隐藏控制台闪烁；通过注册表 `MachineGuid` 派生本地密钥；新增 `tracert -d` 路由追踪解析器；支持 `~\` 路径展开与 Windows 反斜杠文件名显示；补充跨平台等宽字体栈（Cascadia Mono / SF Mono / Menlo / Consolas）。
+- **GitHub Actions CI 与全平台自动 Release 发布 (`.github/workflows/`)**：
+  - 新增 Linux / Windows / macOS 三端 CI 构建与 `cargo test` 校验流水线 (`ci.yml`)。
+  - 新增基于 `v*` 标签触发的跨平台打包与 Release 自动发布工作流 (`release.yml`)，自动运行 `scripts/extract-changelog.mjs` 从 `Version.md` 提取对应版本的更新日志写入 Release 页面，并附带 `SHA256SUMS.txt` 校验文件。
+- **规范化 `.gitignore`**：补全 Node / Vite / Rust / Tauri / 多平台安装包 / 敏感凭据与密钥 / 主流 IDE 及系统临时文件的忽略规则。
+
+---
+
 ## v0.1.1 (2026-12-18)
 
 ### 新增特性与界面升级

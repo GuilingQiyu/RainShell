@@ -294,3 +294,41 @@ pub struct TransferEvent {
     pub status: String, // "running" | "completed" | "error"
     pub error: Option<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveredSshKey {
+    pub path: String,
+    pub display_path: String,
+    pub name: String,
+    pub key_type: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshImportCandidate {
+    pub id: String,
+    pub source: String, // "config" | "known_hosts"
+    pub alias: String,
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub auth_method: AuthMethod,
+    pub private_key_path: Option<String>,
+    pub proxy: ProxyConfig,
+    pub tunnels: Vec<TunnelRule>,
+    pub keepalive_interval_secs: u64,
+    pub remark: String,
+    pub is_code_host: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshDirScanReport {
+    pub ssh_dir: String,
+    pub config_found: bool,
+    pub known_hosts_found: bool,
+    pub keys: Vec<DiscoveredSshKey>,
+    pub candidates: Vec<SshImportCandidate>,
+    pub warnings: Vec<String>,
+}

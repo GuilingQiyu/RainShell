@@ -217,6 +217,38 @@ export interface TransferEvent {
   error?: string | null;
 }
 
+export interface DiscoveredSshKey {
+  path: string;
+  displayPath: string;
+  name: string;
+  keyType: string;
+}
+
+export interface SshImportCandidate {
+  id: string;
+  source: "config" | "known_hosts";
+  alias: string;
+  host: string;
+  port: number;
+  username: string;
+  authMethod: AuthMethod;
+  privateKeyPath?: string | null;
+  proxy: ProxyConfig;
+  tunnels: TunnelRule[];
+  keepaliveIntervalSecs: number;
+  remark: string;
+  isCodeHost: boolean;
+}
+
+export interface SshDirScanReport {
+  sshDir: string;
+  configFound: boolean;
+  knownHostsFound: boolean;
+  keys: DiscoveredSshKey[];
+  candidates: SshImportCandidate[];
+  warnings: string[];
+}
+
 export type TabKind = "start" | "terminal" | "process" | "network" | "traceroute";
 
 export type SessionStatus = "connecting" | "connected" | "disconnected" | "error";

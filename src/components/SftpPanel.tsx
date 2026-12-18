@@ -121,9 +121,10 @@ export const SftpPanel: React.FC<Props> = ({ sessionId, downloadDir, active, con
       : await api.pickFile("选择要打包上传的文件");
     if (!localPath) return;
 
+    const name = localPath.split(/[\\/]/).pop() || localPath;
     const { confirmed, checked } = await confirmWithOption({
       title: "打包上传 (.tar.gz)",
-      message: `将压缩打包「${localPath.split("/").pop() || localPath}」后上传至 ${cwd}`,
+      message: `将压缩打包「${name}」后上传至 ${cwd}`,
       confirmText: "开始上传",
       checkboxLabel: "上传完成后自动在远端解压并清理 .tar.gz 包",
       checkboxDefaultChecked: true,

@@ -14,6 +14,7 @@ import type {
   ServerMetrics,
   SftpListResult,
   SpeedTestProgress,
+  SshDirScanReport,
   SystemInfoDetail,
   TracerouteReport,
   TransferEvent,
@@ -53,6 +54,18 @@ export const api = {
     invoke<QuickCommandGroup>("create_command_group", { name }),
   deleteCommandGroup: (id: string) => invoke<void>("delete_command_group", { id }),
   clearRecentConnections: () => invoke<void>("clear_recent_connections"),
+  scanSshDir: (customDir?: string) =>
+    invoke<SshDirScanReport>("scan_ssh_dir", { customDir: customDir ?? null }),
+  importSshConnections: (
+    profiles: ConnectionProfile[],
+    targetFolderId?: string | null,
+    newFolderName?: string | null
+  ) =>
+    invoke<number>("import_ssh_connections", {
+      profiles,
+      targetFolderId: targetFolderId ?? null,
+      newFolderName: newFolderName ?? null,
+    }),
   updateSettings: (settings: AppSettings) =>
     invoke<void>("update_settings", { settings }),
 

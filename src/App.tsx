@@ -27,6 +27,7 @@ import { TracerouteTab } from "./components/TracerouteTab";
 import { SpeedTestModal } from "./components/SpeedTestModal";
 import { SystemInfoModal } from "./components/SystemInfoModal";
 import { TransferPopover } from "./components/TransferPopover";
+import { SshImportModal } from "./components/SshImportModal";
 
 const START_TAB: WorkspaceTab = { id: "start", kind: "start", title: "起始页" };
 
@@ -42,6 +43,7 @@ export default function App() {
   const [bottomTab, setBottomTab] = useState<"files" | "commands">("files");
 
   const [managerOpen, setManagerOpen] = useState(false);
+  const [sshImportOpen, setSshImportOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
   const [speedTestOpen, setSpeedTestOpen] = useState(false);
   const [sysInfoOpen, setSysInfoOpen] = useState(false);
@@ -277,6 +279,7 @@ export default function App() {
               connections={store.connections}
               onConnect={handleConnect}
               onOpenManager={() => setManagerOpen(true)}
+              onOpenSshImport={() => setSshImportOpen(true)}
               onClearHistory={async () => {
                 if (isTauriEnv()) {
                   await api.clearRecentConnections();
@@ -322,7 +325,7 @@ export default function App() {
                       fontSize={store.settings?.terminalFontSize ?? 14}
                       fontFamily={
                         store.settings?.terminalFontFamily ??
-                        "'JetBrains Mono', 'Noto Sans Mono', monospace"
+                        "'JetBrains Mono', 'Cascadia Mono', 'SF Mono', 'Menlo', 'Consolas', 'Noto Sans Mono', monospace"
                       }
                       backspaceSequence={t.profile?.advanced.backspaceSequence ?? "del"}
                       deleteSequence={t.profile?.advanced.deleteSequence ?? "vt220"}
@@ -440,6 +443,15 @@ export default function App() {
           await api.deleteFolder(id);
           reloadStore();
         }}
+        onOpenSshImport={() => setSshImportOpen(true)}
+      />
+
+      <SshImportModal
+        open={sshImportOpen}
+        folders={store.folders}
+        existingConnections={store.connections}
+        onClose={() => setSshImportOpen(false)}
+        onImported={reloadStore}
       />
 
       <TransferPopover

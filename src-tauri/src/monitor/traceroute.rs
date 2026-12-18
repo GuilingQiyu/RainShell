@@ -36,7 +36,23 @@ pub async fn run_traceroute(target_host: &str) -> Result<TracerouteReport> {
         .map(|s| s.ip().to_string())
         .unwrap_or_else(|| target_host.to_string());
 
-    let (method, mut hops) = if let Ok(h) = try_mtr(target_host).await {
+    let (method, mut hops) = if cfg!(target_os = "windows") {
+        if let Ok(h) = try_mtr(target_host).await {
+            ("mtr".into(), h)
+        } else if let Ok(h) = try_windows_tracert(target_host).await {
+            ("tracert".into(), h)
+        } else {
+            ("unavailable".into(), vec![])
+        }
+    } else if cfg!(target_os = "macos") {
+        if let Ok(h) = try_mtr(target_host).await {
+            ("mtr".into(), h)
+        } else if let Ok(h) = try_traceroute(target_host).await {
+            ("traceroute".into(), h)
+        } else {
+            ("unavailable".into(), vec![])
+        }
+    } else if let Ok(h) = try_mtr(target_host).await {
         ("mtr".into(), h)
     } else if let Ok(h) = try_traceroute(target_host).await {
         ("traceroute".into(), h)
@@ -95,14 +111,10 @@ pub async fn run_traceroute(target_host: &str) -> Result<TracerouteReport> {
 }
 
 async fn try_mtr(host: &str) -> Result<Vec<TracerouteHop>> {
-    let out = tokio::time::timeout(
-        Duration::from_secs(20),
-        Command::new("mtr")
-            .env("LC_ALL", "C")
-            .args(["-n", "-c", "2", "--report", "--report-wide", host])
-            .output(),
-    )
-    .await??;
+    let mut cmd = Command::new("mtr");
+    crate::platform::configure_tokio_command(&mut cmd);
+    cmd.args(["-n", "-c", "2", "--report", "--report-wide", host]);
+    let out = tokio::time::timeout(Duration::from_secs(20), cmd.output()).await??;
     if !out.status.success() {
         anyhow::bail!("mtr failed");
     }
@@ -129,14 +141,10 @@ async fn try_mtr(host: &str) -> Result<Vec<TracerouteHop>> {
 }
 
 async fn try_traceroute(host: &str) -> Result<Vec<TracerouteHop>> {
-    let out = tokio::time::timeout(
-        Duration::from_secs(20),
-        Command::new("traceroute")
-            .env("LC_ALL", "C")
-            .args(["-n", "-m", "24", "-q", "1", "-w", "2", host])
-            .output(),
-    )
-    .await??;
+    let mut cmd = Command::new("traceroute");
+    crate::platform::configure_tokio_command(&mut cmd);
+    cmd.args(["-n", "-m", "24", "-q", "1", "-w", "2", host]);
+    let out = tokio::time::timeout(Duration::from_secs(20), cmd.output()).await??;
     if !out.status.success() {
         anyhow::bail!("traceroute failed");
     }
@@ -164,14 +172,10 @@ async fn try_traceroute(host: &str) -> Result<Vec<TracerouteHop>> {
 }
 
 async fn try_tracepath(host: &str) -> Result<Vec<TracerouteHop>> {
-    let out = tokio::time::timeout(
-        Duration::from_secs(20),
-        Command::new("tracepath")
-            .env("LC_ALL", "C")
-            .args(["-n", "-m", "24", host])
-            .output(),
-    )
-    .await??;
+    let mut cmd = Command::new("tracepath");
+    crate::platform::configure_tokio_command(&mut cmd);
+    cmd.args(["-n", "-m", "24", host]);
+    let out = tokio::time::timeout(Duration::from_secs(20), cmd.output()).await??;
     if !out.status.success() {
         anyhow::bail!("tracepath failed");
     }
@@ -195,6 +199,52 @@ async fn try_tracepath(host: &str) -> Result<Vec<TracerouteHop>> {
         anyhow::bail!("empty tracepath output");
     }
     Ok(hops)
+}
+
+async fn try_windows_tracert(host: &str) -> Result<Vec<TracerouteHop>> {
+    let mut cmd = Command::new("tracert");
+    crate::platform::configure_tokio_command(&mut cmd);
+    cmd.args(["-d", "-h", "24", "-w", "2000", host]);
+    let out = tokio::time::timeout(Duration::from_secs(30), cmd.output()).await??;
+    if !out.status.success() {
+        anyhow::bail!("tracert failed");
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let hops = parse_tracert_output(&text);
+    if hops.is_empty() {
+        anyhow::bail!("empty tracert output");
+    }
+    Ok(hops)
+}
+
+fn parse_tracert_output(text: &str) -> Vec<TracerouteHop> {
+    let hop_re = Regex::new(r"^\s*(\d+)\s+(.+)$").unwrap();
+    let rtt_re = Regex::new(r"([<]?)\s*([0-9]+)\s*ms").unwrap();
+    let mut hops = Vec::new();
+    for line in text.lines() {
+        let Some(c) = hop_re.captures(line) else {
+            continue;
+        };
+        let Ok(hop_num) = c[1].parse::<u8>() else {
+            continue;
+        };
+        let rest = c[2].trim();
+        let last_tok = rest.split_whitespace().last().unwrap_or("*");
+        let is_ip = last_tok.parse::<IpAddr>().is_ok();
+        let rtt_ms = rtt_re.captures(rest).and_then(|rc| {
+            let v = rc[2].parse::<f64>().ok()?;
+            Some(if &rc[1] == "<" && v <= 1.0 { 0.5 } else { v })
+        });
+        hops.push(TracerouteHop {
+            hop: hop_num,
+            ip: if is_ip { last_tok.to_string() } else { "*".into() },
+            rtt_ms: if is_ip { rtt_ms } else { None },
+            loss_pct: if is_ip { 0.0 } else { 100.0 },
+            location: String::new(),
+            asn: String::new(),
+        });
+    }
+    hops
 }
 
 async fn lookup_ip_geo(client: &reqwest::Client, ip: &str) -> Option<(String, String)> {
@@ -267,5 +317,25 @@ mod tests {
         assert!(is_private_ip("192.168.1.1"));
         assert!(!is_private_ip("8.8.8.8"));
         assert!(is_private_ip("::1"));
+    }
+
+    #[test]
+    fn test_parse_tracert_output() {
+        let sample = r#"
+Tracing route to 1.1.1.1 over a maximum of 24 hops
+
+  1    <1 ms    <1 ms    <1 ms  192.168.1.1
+  2    15 ms    14 ms    16 ms  10.0.0.1
+  3     *        *        *     Request timed out.
+  4    24 ms    23 ms    25 ms  1.1.1.1
+"#;
+        let hops = parse_tracert_output(sample);
+        assert_eq!(hops.len(), 4);
+        assert_eq!(hops[0].ip, "192.168.1.1");
+        assert_eq!(hops[0].rtt_ms, Some(0.5));
+        assert_eq!(hops[1].rtt_ms, Some(15.0));
+        assert_eq!(hops[2].ip, "*");
+        assert_eq!(hops[2].loss_pct, 100.0);
+        assert_eq!(hops[3].ip, "1.1.1.1");
     }
 }

@@ -27,7 +27,10 @@ pub fn expand_tilde(path: &str) -> PathBuf {
     if trimmed == "~" {
         return dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
     }
-    if let Some(rest) = trimmed.strip_prefix("~/") {
+    if let Some(rest) = trimmed
+        .strip_prefix("~/")
+        .or_else(|| trimmed.strip_prefix("~\\"))
+    {
         return dirs::home_dir()
             .unwrap_or_else(|| PathBuf::from("."))
             .join(rest);
@@ -45,19 +48,11 @@ pub fn default_download_dir() -> String {
 
 /// Derives a machine-local AES-256 key so saved SSH passwords are never stored in plaintext.
 fn derive_local_key() -> [u8; 32] {
-    let machine_id = fs::read_to_string("/etc/machine-id")
-        .or_else(|_| fs::read_to_string("/var/lib/dbus/machine-id"))
-        .unwrap_or_else(|_| whoami_fallback());
+    let machine_id = crate::platform::machine_fingerprint();
     let mut hasher = Sha256::new();
     hasher.update(b"rainshell-local-vault-v1:");
     hasher.update(machine_id.trim().as_bytes());
     hasher.finalize().into()
-}
-
-fn whoami_fallback() -> String {
-    std::env::var("USER")
-        .or_else(|_| std::env::var("USERNAME"))
-        .unwrap_or_else(|_| "rainshell-user".into())
 }
 
 pub fn encrypt_secret(plain: &str) -> Result<String> {
@@ -113,7 +108,7 @@ pub fn load_store() -> AppStateStore {
             close_manager_on_connect: true,
             theme: "light".into(),
             terminal_font_size: 14,
-            terminal_font_family: "'JetBrains Mono', 'Noto Sans Mono', monospace".into(),
+            terminal_font_family: "'JetBrains Mono', 'Cascadia Mono', 'SF Mono', 'Menlo', 'Consolas', 'Noto Sans Mono', monospace".into(),
         });
     }
 
@@ -191,7 +186,7 @@ fn default_seeded_store() -> AppStateStore {
             close_manager_on_connect: true,
             theme: "light".into(),
             terminal_font_size: 14,
-            terminal_font_family: "'JetBrains Mono', 'Noto Sans Mono', monospace".into(),
+            terminal_font_family: "'JetBrains Mono', 'Cascadia Mono', 'SF Mono', 'Menlo', 'Consolas', 'Noto Sans Mono', monospace".into(),
         }),
     }
 }

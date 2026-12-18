@@ -4,12 +4,13 @@
 
 ## 核心架构与特性
 
-| 维度 | 传统方案痛点 | RainShell 0.1.1 实现 |
+| 维度 | 传统方案痛点 | RainShell 0.1.2 实现 |
 | :--- | :--- | :--- |
 | 运行时与内存 | JVM 常驻 400MB+ | Tauri 2.0 + 原生 Rust（轻量低占用） |
 | SSH / SFTP 引擎 | 第三方封装易出现 NPE 与阻塞 | 纯 Rust 异步 `russh` + `russh-sftp` (`tokio`) |
-| 窗口与桌面适配 | XWayland 缩放模糊、系统标题栏割裂 | 自拟无边框标题栏、原生 Wayland/X11、HiDPI 矢量渲染、浅/深色主题 |
-| 凭据存储 | 明文或专有弱混淆存储 | 本地机器指纹派生 **AES-256-GCM** 加密 (`~/.config/rainshell/store.json`) |
+| 跨平台桌面适配 | XWayland 缩放模糊、系统标题栏割裂 | 原生支持 Linux / Windows / macOS，自拟无边框标题栏（macOS 交通灯 / Win-Linux 窗口控制） |
+| 配置迁移 | 需手动逐台重新录入 | 一键扫描 `~/.ssh/config`、`known_hosts` 与本地私钥批量导入 |
+| 凭据存储 | 明文或专有弱混淆存储 | 跨平台机器指纹派生 **AES-256-GCM** 加密 (`store.json`) |
 | 目录与归档传输 | 仅支持单文件传输或拖入目录报错 | 支持文件夹直接递归上传/下载，以及 `.tar.gz` 打包上传（自动解压）与流式打包下载 |
 | 开源协议 | 闭源或部分功能受限 | 采用 [GNU AGPL-3.0 或更高版本](https://www.gnu.org/licenses/agpl-3.0.html) 自由软件许可 |
 
@@ -31,8 +32,10 @@
    - 复用 SSH Exec 通道进行纯内存双向流压测（下载 `dd if=/dev/zero`、上传 `cat > /dev/null`，不写远程磁盘），实时推送速率与 Mbps。
    - 左侧「系统信息」直接展示 OS、内核、CPU 型号与核数、内存/Swap、虚拟化类型、IP 列表与运行时长。
 6. **自拟无边框标题栏与统一应用内对话框** (`TitleBar.tsx` + `DialogProvider.tsx`)
-   - 自拟一体化标题栏支持拖拽、双击最大化/还原、无边框边缘缩放及原生风格窗口控制按钮。
+   - 自拟一体化标题栏支持拖拽、双击最大化/还原、无边框边缘缩放，在 Windows/Linux 下渲染右侧控制按钮，在 macOS 下自动渲染左置交通灯按钮。
    - 全面移除系统原生 `JavaScript` 弹窗，提供深浅色一致的现代化模态输入与确认框。
+7. **`~/.ssh` 一键扫描导入** (`src-tauri/src/ssh/import.rs` + `SshImportModal.tsx`)
+   - 自动解析 `~/.ssh/config`（含 `Include`、`Host *` 继承、端口转发隧道与 `ProxyCommand` 代理）、`known_hosts` 及本地私钥类型，支持筛选、去重与按文件夹批量导入。
 
 ## 本地构建与运行
 
@@ -47,8 +50,15 @@ sudo zypper install webkitgtk3-devel gtk3-devel libopenssl-devel libayatana-appi
 **Debian 13/14 / Ubuntu 24.04：**
 ```bash
 sudo apt update
-sudo apt install build-essential curl libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev mtr-tiny iputils-tracepath
+sudo apt install build-essential curl libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev patchelf rpm mtr-tiny iputils-tracepath
 ```
+
+**Windows 10 / 11 (x86_64)：**
+- 安装 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)（Windows 11 默认内置）。
+- 安装 **Visual Studio Build Tools**（勾选「使用 C++ 的桌面开发」）、**Rust (MSVC)** 与 **Node.js LTS**。
+
+**macOS (Apple Silicon / Intel)：**
+- 安装 Xcode Command Line Tools (`xcode-select --install`)、**Rust (`rustup`)** 与 **Node.js LTS**。
 
 ### 2. 安装前端依赖并启动开发模式
 
@@ -60,8 +70,14 @@ npm run tauri dev
 ### 3. 编译打包发布版本
 
 ```bash
+# Linux
 NO_STRIP=true npm run tauri build -- --bundles rpm,deb,appimage
+
+# Windows / macOS
+npm run tauri build
 ```
+
+> **GitHub Actions 自动发布**：向仓库推送 `v*` 标签（如 `git tag v0.1.2 && git push origin v0.1.2`）即可触发 `.github/workflows/release.yml`，自动完成 Linux / Windows / macOS 四目标平台编译打包，并从 `Version.md` 提取对应版本的更新日志写入 GitHub Release 页面。
 
 > **KDE Plasma 6 / Wayland + NVIDIA 提示**：如在 Wayland 下遇到 WebKitGTK DMABUF 渲染闪烁，可附带 `WEBKIT_DISABLE_DMABUF_RENDERER=1` 启动；Fcitx5 中文输入法在 WebKitGTK 下开箱即用。
 

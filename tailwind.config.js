@@ -5,7 +5,17 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        mono: ["'JetBrains Mono'", "'Noto Sans Mono'", "ui-monospace", "SFMono-Regular", "monospace"],
+        mono: [
+          "'JetBrains Mono'",
+          "'Cascadia Mono'",
+          "'SF Mono'",
+          "'Menlo'",
+          "'Consolas'",
+          "'Noto Sans Mono'",
+          "ui-monospace",
+          "SFMono-Regular",
+          "monospace",
+        ],
       },
     },
   },

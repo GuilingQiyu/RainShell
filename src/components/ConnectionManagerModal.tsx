@@ -9,6 +9,7 @@ import {
   Server,
   Folder,
   AlertTriangle,
+  KeyRound,
 } from "lucide-react";
 import type { AuthMethod, ConnectionFolder, ConnectionProfile, TunnelRule } from "../types";
 import { api } from "../services/tauriApi";
@@ -26,6 +27,7 @@ interface Props {
   onDeleteConnection: (id: string) => Promise<void>;
   onCreateFolder: (name: string) => Promise<void>;
   onDeleteFolder: (id: string) => Promise<void>;
+  onOpenSshImport: () => void;
 }
 
 const emptyProfile = (): ConnectionProfile => ({
@@ -64,6 +66,7 @@ export const ConnectionManagerModal: React.FC<Props> = ({
   onDeleteConnection,
   onCreateFolder,
   onDeleteFolder,
+  onOpenSshImport,
 }) => {
   const { prompt, confirm } = useDialog();
   const [search, setSearch] = useState("");
@@ -151,6 +154,13 @@ export const ConnectionManagerModal: React.FC<Props> = ({
             >
               <FolderPlus className="h-3.5 w-3.5" />
               新建文件夹
+            </button>
+            <button
+              onClick={onOpenSshImport}
+              className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800"
+            >
+              <KeyRound className="h-3.5 w-3.5 text-sky-600" />
+              导入 ~/.ssh
             </button>
           </div>
           <div className="relative w-56">

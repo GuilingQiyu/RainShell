@@ -1,5 +1,5 @@
 import React from "react";
-import { Server, Plus, Trash2, FolderKanban, Scale } from "lucide-react";
+import { Server, Plus, Trash2, FolderKanban, Scale, KeyRound } from "lucide-react";
 import type { ConnectionProfile } from "../types";
 import { api } from "../services/tauriApi";
 import { RainShellLogo } from "./RainShellLogo";
@@ -8,6 +8,7 @@ interface Props {
   connections: ConnectionProfile[];
   onConnect: (profile: ConnectionProfile) => void;
   onOpenManager: () => void;
+  onOpenSshImport: () => void;
   onClearHistory: () => void;
 }
 
@@ -15,6 +16,7 @@ export const StartPage: React.FC<Props> = ({
   connections,
   onConnect,
   onOpenManager,
+  onOpenSshImport,
   onClearHistory,
 }) => {
   const sorted = [...connections].sort((a, b) =>
@@ -31,10 +33,17 @@ export const StartPage: React.FC<Props> = ({
               快速连接
             </h2>
             <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[11px] font-medium text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">
-              RainShell v0.1.1
+              RainShell v0.1.2
             </span>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              onClick={onOpenSshImport}
+              className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <KeyRound className="h-3.5 w-3.5 text-sky-600" />
+              导入 ~/.ssh
+            </button>
             <button
               onClick={onOpenManager}
               className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
@@ -58,13 +67,22 @@ export const StartPage: React.FC<Props> = ({
             <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">
               还没有保存的 SSH 连接
             </p>
-            <button
-              onClick={onOpenManager}
-              className="inline-flex items-center gap-1.5 rounded bg-sky-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-sky-700"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              新建 SSH 连接
-            </button>
+            <div className="flex items-center gap-2.5">
+              <button
+                onClick={onOpenManager}
+                className="inline-flex items-center gap-1.5 rounded bg-sky-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-sky-700"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                新建 SSH 连接
+              </button>
+              <button
+                onClick={onOpenSshImport}
+                className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-sky-600" />
+                从 ~/.ssh 导入
+              </button>
+            </div>
           </div>
         ) : (
           <div className="divide-y divide-slate-100 rounded-md border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
@@ -98,7 +116,7 @@ export const StartPage: React.FC<Props> = ({
         )}
 
         <div className="mt-6 flex items-center justify-between border-t border-slate-200 pt-3 text-[11px] text-slate-400 dark:border-slate-800">
-          <span>RainShell 0.1.1 · Tauri 2.0 + Rust (russh)</span>
+          <span>RainShell 0.1.2 · Tauri 2.0 + Rust (russh)</span>
           <button
             onClick={() => api.openExternalUrl("https://www.gnu.org/licenses/agpl-3.0.html")}
             className="inline-flex items-center gap-1 hover:text-sky-600 dark:hover:text-sky-400"

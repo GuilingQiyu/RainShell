@@ -1,0 +1,170 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v0.1.2)"
+        required: true
+        default: "v0.1.2"
+
+permissions:
+  contents: write
+
+jobs:
+  changelog:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Extract changelog from Version.md
+        run: |
+          node scripts/extract-changelog.mjs "${{ steps.meta.outputs.tag }}" release_notes.md
+          cat release_notes.md
+
+      - name: Upload release notes artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release_notes.md
+
+  build:
+    needs: changelog
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            label: linux-x86_64
+            bundles: deb,rpm,appimage
+          - platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            label: windows-x86_64
+            bundles: msi,nsis
+          - platform: macos-latest
+            target: aarch64-apple-darwin
+            label: macos-aarch64
+            bundles: dmg,app
+          - platform: macos-latest
+            target: x86_64-apple-darwin
+            label: macos-x86_64
+            bundles: dmg,app
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: release-${{ matrix.label }}
+
+      - name: Install Linux Tauri dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            rpm
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build Tauri application & bundles (${{ matrix.label }})
+        env:
+          NO_STRIP: "true"
+        run: npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+
+      - name: Collect release artifacts (${{ matrix.label }})
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          BUNDLE_DIR="src-tauri/target/${{ matrix.target }}/release/bundle"
+          RELEASE_DIR="src-tauri/target/${{ matrix.target }}/release"
+          TAG="${{ needs.changelog.outputs.tag }}"
+
+          if [ "${{ matrix.platform }}" = "ubuntu-22.04" ]; then
+            cp "$BUNDLE_DIR"/deb/*.deb artifacts/ 2>/dev/null || true
+            cp "$BUNDLE_DIR"/rpm/*.rpm artifacts/ 2>/dev/null || true
+            cp "$BUNDLE_DIR"/appimage/*.AppImage artifacts/ 2>/dev/null || true
+            tar -czf "artifacts/RainShell_${TAG}_linux-x86_64.tar.gz" -C "$RELEASE_DIR" rainshell
+          elif [ "${{ matrix.platform }}" = "windows-latest" ]; then
+            cp "$BUNDLE_DIR"/msi/*.msi artifacts/ 2>/dev/null || true
+            cp "$BUNDLE_DIR"/nsis/*.exe artifacts/ 2>/dev/null || true
+            7z a "artifacts/RainShell_${TAG}_windows-x86_64-portable.zip" "$RELEASE_DIR/rainshell.exe"
+          else
+            cp "$BUNDLE_DIR"/dmg/*.dmg artifacts/ 2>/dev/null || true
+            if [ -d "$BUNDLE_DIR/macos/RainShell.app" ]; then
+              tar -czf "artifacts/RainShell_${TAG}_${{ matrix.label }}.app.tar.gz" -C "$BUNDLE_DIR/macos" RainShell.app
+            fi
+          fi
+          ls -lh artifacts/
+
+      - name: Upload platform artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.label }}
+          path: artifacts/*
+
+  publish:
+    needs: [changelog, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+
+      - name: Prepare flat release directory & SHA256SUMS
+        run: |
+          mkdir -p publish-files
+          cp release-assets/release-notes/release_notes.md ./release_notes.md
+          find release-assets -type f ! -name 'release_notes.md' -exec cp {} publish-files/ \;
+          (cd publish-files && sha256sum * > SHA256SUMS.txt)
+          ls -lh publish-files/
+          cat publish-files/SHA256SUMS.txt
+
+      - name: Create GitHub Release from Version.md
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ needs.changelog.outputs.tag }}
+          name: RainShell ${{ needs.changelog.outputs.tag }}
+          body_path: release_notes.md
+          draft: false
+          prerelease: false
+          files: publish-files/*

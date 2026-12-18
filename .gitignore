@@ -1,17 +1,88 @@
-# Dependencies
+# ==============================================================================
+# RainShell .gitignore
+# ==============================================================================
+
+# --- Node.js / Package Managers ---
 node_modules/
+.pnpm-store/
+.yarn/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.tgz
 
-# Frontend build output
+# --- Frontend / Vite / TypeScript ---
 dist/
+dist-ssr/
+build/
+coverage/
+*.local
+*.tsbuildinfo
+.eslintcache
+.stylelintcache
 
-# Tauri / Rust build artifacts
+# --- Rust / Cargo / Tauri ---
 src-tauri/target/
+target/
+**/*.rs.bk
+*.pdb
+# Generated Tauri mobile/schema temp artifacts if regenerated
+src-tauri/gen/android/
+src-tauri/gen/apple/
 
-# OS & editor files
-.DS_Store
-Thumbs.db
+# --- Release Packages & Binaries (outside target/) ---
+/*.AppImage
+/*.deb
+/*.rpm
+/*.dmg
+/*.app
+/*.msi
+/*.exe
+/*.tar.gz
+/*.zip
+release_notes.md
+SHA256SUMS.txt
+
+# --- Secrets, Credentials & Local Vault ---
+.env
+.env.*
+!.env.example
+store.json
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+id_ecdsa*
+id_dsa*
+
+# --- Editors & IDEs ---
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.iml
+.zed/
+.fleet/
+*.sublime-project
+*.sublime-workspace
 *.swp
 *.swo
+*~
+
+# --- OS & Crash Artifacts ---
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
 *.log
-.idea/
-.vscode/
+*.tmp
+*.bak
+core
+vgcore.*

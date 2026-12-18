@@ -109,33 +109,32 @@ pub async fn measure_session_latency(session: &ActiveSshSession) -> (Option<f64>
         }
     }
 
-    let ping_out = tokio::time::timeout(
-        Duration::from_secs(3),
-        Command::new("ping")
-            .env("LC_ALL", "C")
-            .args(["-c", "1", "-W", "2", host])
-            .output(),
-    )
-    .await;
+    let mut ping_cmd = Command::new("ping");
+    crate::platform::configure_tokio_command(&mut ping_cmd);
+    if cfg!(target_os = "windows") {
+        ping_cmd.args(["-n", "1", "-w", "2000", host]);
+    } else if cfg!(target_os = "macos") {
+        // BSD/macOS ping -W expects milliseconds
+        ping_cmd.args(["-c", "1", "-W", "2000", host]);
+    } else {
+        ping_cmd.args(["-c", "1", "-W", "2", host]);
+    }
+
+    let ping_out = tokio::time::timeout(Duration::from_secs(3), ping_cmd.output()).await;
 
     if let Ok(Ok(output)) = ping_out {
         if output.status.success() {
             let stdout = String::from_utf8_lossy(&output.stdout);
-            if let Ok(re) = Regex::new(r"time[=<]([0-9.]+)\s*ms") {
-                if let Some(caps) = re.captures(&stdout) {
-                    if let Ok(ms) = caps[1].parse::<f64>() {
-                        let rounded = (ms * 10.0).round() / 10.0;
-                        let is_public = resolved_ips.iter().any(|ip| !is_private_or_special_ip(*ip));
-                        if is_public && rounded < 1.0 {
-                            if let Some(ssh_ms) = measure_ssh_rtt(session).await {
-                                if ssh_ms > 2.0 {
-                                    return (Some(ssh_ms), "SSH".into());
-                                }
-                            }
+            if let Some(rounded) = parse_ping_rtt_ms(&stdout) {
+                let is_public = resolved_ips.iter().any(|ip| !is_private_or_special_ip(*ip));
+                if is_public && rounded < 1.0 {
+                    if let Some(ssh_ms) = measure_ssh_rtt(session).await {
+                        if ssh_ms > 2.0 {
+                            return (Some(ssh_ms), "SSH".into());
                         }
-                        return (Some(rounded), "ICMP".into());
                     }
                 }
+                return (Some(rounded), "ICMP".into());
             }
         }
     }
@@ -156,6 +155,26 @@ pub async fn measure_session_latency(session: &ActiveSshSession) -> (Option<f64>
     }
 
     (None, "Timeout".into())
+}
+
+fn parse_ping_rtt_ms(stdout: &str) -> Option<f64> {
+    let re = Regex::new(r"(?i)(?:time|时间)?([=<])\s*([0-9.]+)\s*ms").ok()?;
+    for line in stdout.lines() {
+        let lower = line.to_ascii_lowercase();
+        // Skip summary lines if per-packet line matched earlier, or accept standard RTT tokens
+        if let Some(caps) = re.captures(line) {
+            let op = &caps[1];
+            if let Ok(ms) = caps[2].parse::<f64>() {
+                if op == "<" && ms <= 1.0 {
+                    return Some(0.5);
+                }
+                if lower.contains("ttl") || lower.contains("time") || line.contains("ms") {
+                    return Some((ms * 10.0).round() / 10.0);
+                }
+            }
+        }
+    }
+    None
 }
 
 pub async fn collect_metrics(
@@ -677,5 +696,25 @@ mod tests {
         let meta = "default via 47.100.1.1 dev eth0 proto static\n---ADDR---\n2: eth0 inet 47.100.1.22/24 brd 47.100.1.255 scope global eth0\n3: docker0 inet 172.17.0.1/16 scope global docker0\n";
         prioritize_nics(&mut nics, meta);
         assert_eq!(nics[0].name, "eth0");
+    }
+
+    #[test]
+    fn test_parse_ping_rtt_ms_cross_platform() {
+        assert_eq!(
+            parse_ping_rtt_ms("64 bytes from 1.1.1.1: icmp_seq=1 ttl=56 time=12.34 ms"),
+            Some(12.3)
+        );
+        assert_eq!(
+            parse_ping_rtt_ms("64 bytes from 1.1.1.1: icmp_seq=0 ttl=56 time=8.765 ms"),
+            Some(8.8)
+        );
+        assert_eq!(
+            parse_ping_rtt_ms("Reply from 192.168.1.1: bytes=32 time<1ms TTL=64"),
+            Some(0.5)
+        );
+        assert_eq!(
+            parse_ping_rtt_ms("来自 10.0.0.1 的回复: 字节=32 时间=14ms TTL=64"),
+            Some(14.0)
+        );
     }
 }

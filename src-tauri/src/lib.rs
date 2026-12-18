@@ -1,12 +1,13 @@
 mod models;
 mod monitor;
+mod platform;
 mod ssh;
 mod storage;
 
 use models::{
     AppSettings, AppStateStore, ConnectionFolder, ConnectionProfile, NetworkConnectionEntry,
     ProcessDetail, QuickCommand, QuickCommandGroup, ServerMetrics, SftpListResult,
-    SpeedTestProgress, SystemInfoDetail, TracerouteReport, TransferEvent,
+    SpeedTestProgress, SshDirScanReport, SystemInfoDetail, TracerouteReport, TransferEvent,
 };
 use monitor::metrics::MetricsSamplerState;
 use parking_lot::Mutex;
@@ -128,6 +129,59 @@ fn clear_recent_connections(runtime: State<'_, AppRuntime>) -> Result<(), String
         conn.last_connected_at = None;
     }
     storage::save_store(&store).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn scan_ssh_dir(custom_dir: Option<String>) -> Result<SshDirScanReport, String> {
+    ssh::import::scan_ssh_directory(custom_dir.as_deref()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn import_ssh_connections(
+    runtime: State<'_, AppRuntime>,
+    profiles: Vec<ConnectionProfile>,
+    target_folder_id: Option<String>,
+    new_folder_name: Option<String>,
+) -> Result<usize, String> {
+    let mut store = runtime.store.lock();
+    let folder_id = if let Some(name) = new_folder_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if let Some(existing) = store.folders.iter().find(|f| f.name == name) {
+            Some(existing.id.clone())
+        } else {
+            let folder = ConnectionFolder {
+                id: Uuid::new_v4().to_string(),
+                name: name.to_string(),
+                parent_id: None,
+            };
+            let id = folder.id.clone();
+            store.folders.push(folder);
+            Some(id)
+        }
+    } else {
+        target_folder_id.filter(|s| !s.trim().is_empty())
+    };
+
+    let existing_sigs = ssh::import::existing_signature_map(&store.connections);
+    let normalized = ssh::import::normalize_import_profiles(profiles, folder_id);
+    let mut count = 0usize;
+    for mut prof in normalized {
+        let sig = (
+            prof.host.to_ascii_lowercase(),
+            prof.port,
+            prof.username.clone(),
+        );
+        if let Some(existing_id) = existing_sigs.get(&sig) {
+            prof.id = existing_id.clone();
+        }
+        storage::upsert_connection(&mut store, prof);
+        count += 1;
+    }
+    storage::save_store(&store).map_err(|e| e.to_string())?;
+    Ok(count)
 }
 
 #[tauri::command]
@@ -399,6 +453,8 @@ pub fn run() {
             create_command_group,
             delete_command_group,
             clear_recent_connections,
+            scan_ssh_dir,
+            import_ssh_connections,
             update_settings,
             ssh_connect,
             ssh_disconnect,
