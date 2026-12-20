@@ -105,11 +105,12 @@ pub fn load_store() -> AppStateStore {
     if store.settings.is_none() {
         store.settings = Some(AppSettings {
             download_dir: default_download_dir(),
-            close_manager_on_connect: true,
-            theme: "light".into(),
-            terminal_font_size: 14,
-            terminal_font_family: "'JetBrains Mono', 'Cascadia Mono', 'SF Mono', 'Menlo', 'Consolas', 'Noto Sans Mono', monospace".into(),
+            ..AppSettings::default()
         });
+    } else if let Some(s) = &mut store.settings {
+        if s.download_dir.trim().is_empty() {
+            s.download_dir = default_download_dir();
+        }
     }
 
     // Decrypt secrets in memory for active use
@@ -183,12 +184,37 @@ fn default_seeded_store() -> AppStateStore {
         ],
         settings: Some(AppSettings {
             download_dir: default_download_dir(),
-            close_manager_on_connect: true,
-            theme: "light".into(),
-            terminal_font_size: 14,
-            terminal_font_family: "'JetBrains Mono', 'Cascadia Mono', 'SF Mono', 'Menlo', 'Consolas', 'Noto Sans Mono', monospace".into(),
+            ..AppSettings::default()
         }),
     }
+}
+
+pub fn load_image_data_url(raw_path: &str) -> Result<String> {
+    const MAX_BYTES: u64 = 16 * 1024 * 1024;
+    let expanded = expand_tilde(raw_path);
+    let meta = fs::metadata(&expanded).with_context(|| format!("无法访问壁纸文件: {}", expanded.display()))?;
+    if !meta.is_file() {
+        return Err(anyhow::anyhow!("路径不是文件: {}", expanded.display()));
+    }
+    if meta.len() > MAX_BYTES {
+        return Err(anyhow::anyhow!("壁纸文件过大（超过 16 MB 限制）"));
+    }
+    let bytes = fs::read(&expanded)?;
+    let ext = expanded
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "bmp" => "image/bmp",
+        _ => "image/png",
+    };
+    Ok(format!("data:{mime};base64,{}", B64.encode(bytes)))
 }
 
 pub fn upsert_connection(store: &mut AppStateStore, mut profile: ConnectionProfile) -> ConnectionProfile {
@@ -230,5 +256,34 @@ mod tests {
         assert_eq!(expand_tilde("~"), home);
         assert_eq!(expand_tilde("~/.ssh/id_ed25519"), home.join(".ssh/id_ed25519"));
         assert_eq!(expand_tilde("/tmp/test"), PathBuf::from("/tmp/test"));
+    }
+
+    #[test]
+    fn test_legacy_store_settings_compat() {
+        let raw = r#"{
+            "folders": [],
+            "connections": [],
+            "commandGroups": [],
+            "quickCommands": [],
+            "settings": {
+                "downloadDir": "/tmp/dl",
+                "closeManagerOnConnect": false,
+                "theme": "dark",
+                "terminalFontSize": 15,
+                "terminalFontFamily": "monospace"
+            }
+        }"#;
+        let parsed: AppStateStore = serde_json::from_str(raw).expect("legacy store must deserialize");
+        let s = parsed.settings.expect("settings present");
+        assert_eq!(s.download_dir, "/tmp/dl");
+        assert!(!s.close_manager_on_connect);
+        assert_eq!(s.theme, "dark");
+        assert_eq!(s.terminal_font_size, 15);
+        assert_eq!(s.ui_color_theme, "ocean");
+        assert!(s.follow_terminal_cwd);
+        assert!(s.display_items.show_gpu_util);
+        assert!(!s.display_items.show_gpu_vram);
+        assert_eq!(s.sidebar_width, 224);
+        assert_eq!(s.bottom_panel_height, 250);
     }
 }

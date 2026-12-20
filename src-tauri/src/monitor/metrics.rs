@@ -1,4 +1,6 @@
-use crate::models::{DiskUsageItem, NicThroughput, ServerMetrics, SystemInfoDetail, TopProcessItem};
+use crate::models::{
+    DiskUsageItem, GpuUsageItem, NicThroughput, ServerMetrics, SystemInfoDetail, TopProcessItem,
+};
 use crate::ssh::session::{ActiveSshSession, SessionManager};
 use anyhow::Result;
 use regex::Regex;
@@ -27,11 +29,7 @@ impl MetricsSamplerState {
 async fn measure_ssh_rtt(session: &ActiveSshSession) -> Option<f64> {
     let start = Instant::now();
     let res = tokio::time::timeout(Duration::from_secs(3), async {
-        let ch = {
-            let h = session.handle.lock().await;
-            h.channel_open_session().await
-        };
-        if let Ok(ch) = ch {
+        if let Ok(ch) = session.handle.channel_open_session().await {
             let _ = ch.close().await;
             true
         } else {
@@ -198,6 +196,7 @@ pub async fn collect_metrics(
             swap_used_mb: 0.0,
             swap_total_mb: 0.0,
             swap_pct: 0.0,
+            gpus: vec![],
             top_processes: vec![],
             nics: vec![],
             disks: vec![],
@@ -214,6 +213,7 @@ echo "===MEM==="; cat /proc/meminfo
 echo "===NET==="; cat /proc/net/dev
 echo "===NET_META==="; ip -o route show default 2>/dev/null; echo "---ADDR---"; ip -o addr show scope global 2>/dev/null
 echo "===DISK==="; df -B1 -P -x tmpfs -x devtmpfs -x squashfs 2>/dev/null || df -B1 -P
+echo "===GPU==="; if command -v nvidia-smi >/dev/null 2>&1; then nvidia-smi --query-gpu=index,name,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null | sed 's/^/NV|/'; fi; for g in /sys/class/drm/card[0-9]*/device/gpu_busy_percent; do [ -r "$g" ] || continue; d=$(dirname "$g"); c=$(basename "$(dirname "$d")"); u=$(cat "$g" 2>/dev/null || echo 0); mu=$(cat "$d/mem_info_vram_used" 2>/dev/null || echo 0); mt=$(cat "$d/mem_info_vram_total" 2>/dev/null || echo 0); echo "DRM|$c|$u|$mu|$mt"; done
 echo "===TOP==="; ps -eo pid=,rss=,pcpu=,comm= --sort=-pcpu 2>/dev/null | head -n 15
 "#;
 
@@ -267,6 +267,7 @@ echo "===TOP==="; ps -eo pid=,rss=,pcpu=,comm= --sort=-pcpu 2>/dev/null | head -
         sections.get("NET_META").map(String::as_str).unwrap_or(""),
     );
 
+    let gpus = parse_gpus(sections.get("GPU").map(String::as_str).unwrap_or(""));
     let disks = parse_disks(sections.get("DISK").map(String::as_str).unwrap_or(""));
     let top_processes = parse_top_procs(sections.get("TOP").map(String::as_str).unwrap_or(""));
 
@@ -281,6 +282,7 @@ echo "===TOP==="; ps -eo pid=,rss=,pcpu=,comm= --sort=-pcpu 2>/dev/null | head -
         swap_used_mb,
         swap_total_mb,
         swap_pct,
+        gpus,
         top_processes,
         nics,
         disks,
@@ -603,6 +605,73 @@ fn prioritize_nics(nics: &mut [NicThroughput], net_meta: &str) {
     nics.sort_by(|a, b| score(b).cmp(&score(a)).then_with(|| a.name.cmp(&b.name)));
 }
 
+fn parse_gpus(raw: &str) -> Vec<GpuUsageItem> {
+    let mut gpus = Vec::new();
+    let mut has_nvidia = false;
+
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("NV|") {
+            let cols: Vec<&str> = rest.split(',').map(str::trim).collect();
+            if cols.len() < 5 {
+                continue;
+            }
+            let index = cols[0].parse::<u32>().unwrap_or(gpus.len() as u32);
+            let name = cols[1].to_string();
+            let util_pct = cols[2].parse::<f64>().unwrap_or(0.0).clamp(0.0, 100.0);
+            let vram_used_mb = cols[3].parse::<f64>().unwrap_or(0.0).max(0.0);
+            let vram_total_mb = cols[4].parse::<f64>().unwrap_or(0.0).max(0.0);
+            let vram_pct = if vram_total_mb > 0.0 {
+                ((vram_used_mb / vram_total_mb) * 1000.0).round() / 10.0
+            } else {
+                0.0
+            };
+            has_nvidia = true;
+            gpus.push(GpuUsageItem {
+                index,
+                name,
+                util_pct: (util_pct * 10.0).round() / 10.0,
+                vram_used_mb: (vram_used_mb * 10.0).round() / 10.0,
+                vram_total_mb: (vram_total_mb * 10.0).round() / 10.0,
+                vram_pct,
+            });
+        }
+    }
+
+    if !has_nvidia {
+        for (i, line) in raw.lines().enumerate() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("DRM|") {
+                let cols: Vec<&str> = rest.split('|').map(str::trim).collect();
+                if cols.len() < 4 {
+                    continue;
+                }
+                let name = format!("GPU ({})", cols[0]);
+                let util_pct = cols[1].parse::<f64>().unwrap_or(0.0).clamp(0.0, 100.0);
+                let used_bytes = cols[2].parse::<f64>().unwrap_or(0.0).max(0.0);
+                let total_bytes = cols[3].parse::<f64>().unwrap_or(0.0).max(0.0);
+                let vram_used_mb = used_bytes / (1024.0 * 1024.0);
+                let vram_total_mb = total_bytes / (1024.0 * 1024.0);
+                let vram_pct = if vram_total_mb > 0.0 {
+                    ((vram_used_mb / vram_total_mb) * 1000.0).round() / 10.0
+                } else {
+                    0.0
+                };
+                gpus.push(GpuUsageItem {
+                    index: i as u32,
+                    name,
+                    util_pct: (util_pct * 10.0).round() / 10.0,
+                    vram_used_mb: (vram_used_mb * 10.0).round() / 10.0,
+                    vram_total_mb: (vram_total_mb * 10.0).round() / 10.0,
+                    vram_pct,
+                });
+            }
+        }
+    }
+
+    gpus
+}
+
 fn parse_disks(raw: &str) -> Vec<DiskUsageItem> {
     let mut items = Vec::new();
     for line in raw.lines().skip(1) {
@@ -716,5 +785,24 @@ mod tests {
             parse_ping_rtt_ms("来自 10.0.0.1 的回复: 字节=32 时间=14ms TTL=64"),
             Some(14.0)
         );
+    }
+
+    #[test]
+    fn test_parse_gpus_nvidia_and_drm() {
+        let nv = "NV|0, NVIDIA GeForce RTX 4090, 62, 8192, 24564\nNV|1, Tesla T4, [N/A], 1024, 16384\n";
+        let gpus = parse_gpus(nv);
+        assert_eq!(gpus.len(), 2);
+        assert_eq!(gpus[0].util_pct, 62.0);
+        assert_eq!(gpus[0].vram_pct, 33.3);
+        assert_eq!(gpus[1].util_pct, 0.0);
+        assert_eq!(gpus[1].vram_used_mb, 1024.0);
+
+        let drm = "DRM|card0|45|1073741824|8589934592\n";
+        let amd = parse_gpus(drm);
+        assert_eq!(amd.len(), 1);
+        assert_eq!(amd[0].util_pct, 45.0);
+        assert_eq!(amd[0].vram_used_mb, 1024.0);
+        assert_eq!(amd[0].vram_total_mb, 8192.0);
+        assert_eq!(amd[0].vram_pct, 12.5);
     }
 }

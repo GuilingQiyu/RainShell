@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   RefreshCw,
   ArrowUp,
@@ -11,9 +11,12 @@ import {
   FilePlus,
   AlertCircle,
   Plus,
+  Link2,
+  LayoutList,
+  LayoutGrid,
 } from "lucide-react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import type { RemoteFileEntry } from "../types";
+import type { RemoteFileEntry, SftpListResult, SftpViewMode } from "../types";
 import { api, formatBytes, isTauriEnv } from "../services/tauriApi";
 import { useDialog } from "./DialogProvider";
 
@@ -22,13 +25,43 @@ interface Props {
   downloadDir: string;
   active: boolean;
   connected: boolean;
+  followTerminalCwd?: boolean;
+  onToggleFollowCwd?: () => void;
+  terminalCwdSync?: { path: string; seq: number } | null;
+  viewMode?: SftpViewMode;
+  onChangeViewMode?: (mode: SftpViewMode) => void;
 }
 
-export const SftpPanel: React.FC<Props> = ({ sessionId, downloadDir, active, connected }) => {
+function resolveRelativeRemotePath(baseDir: string, target: string, prevDir: string): string {
+  const t = target.trim();
+  if (!t || t === "~") return "~";
+  if (t === "-") return prevDir || baseDir;
+  if (t.startsWith("/") || t.startsWith("~/")) return t;
+  const parts = baseDir.split("/").filter(Boolean);
+  for (const seg of t.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") parts.pop();
+    else parts.push(seg);
+  }
+  return "/" + parts.join("/");
+}
+
+export const SftpPanel: React.FC<Props> = ({
+  sessionId,
+  downloadDir,
+  active,
+  connected,
+  followTerminalCwd = true,
+  onToggleFollowCwd,
+  terminalCwdSync = null,
+  viewMode = "list",
+  onChangeViewMode,
+}) => {
   const { prompt, confirm, confirmWithOption } = useDialog();
   const [cwd, setCwd] = useState<string>("/");
   const [pathInput, setPathInput] = useState<string>("/");
   const [entries, setEntries] = useState<RemoteFileEntry[]>([]);
+  const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -38,18 +71,46 @@ export const SftpPanel: React.FC<Props> = ({ sessionId, downloadDir, active, con
     entry: RemoteFileEntry;
   } | null>(null);
 
+  const dirCacheRef = useRef<Map<string, SftpListResult>>(new Map());
+  const prevCwdRef = useRef<string>("/");
+  const lastSyncSeqRef = useRef<number>(0);
+
   const loadDir = useCallback(
-    async (targetPath?: string) => {
+    async (
+      targetPath?: string,
+      opts?: { resolveSymlink?: boolean; bypassCache?: boolean; silentOnError?: boolean }
+    ) => {
+      const resolveSymlink = opts?.resolveSymlink ?? false;
+      const bypassCache = opts?.bypassCache ?? false;
+      const silentOnError = opts?.silentOnError ?? false;
+
+      if (targetPath && !resolveSymlink && !bypassCache) {
+        const cached = dirCacheRef.current.get(targetPath);
+        if (cached) {
+          setCwd(cached.cwd);
+          setPathInput(cached.cwd);
+          setEntries(cached.entries);
+          setWarning(cached.warning ?? null);
+        } else {
+          setPathInput(targetPath);
+        }
+      }
+
       setLoading(true);
-      setError(null);
+      if (!silentOnError) setError(null);
       try {
-        const res = await api.sftpListDir(sessionId, targetPath);
-        setCwd(res.cwd);
+        const res = await api.sftpListDir(sessionId, targetPath, resolveSymlink);
+        dirCacheRef.current.set(res.cwd, res);
+        setCwd((prev) => {
+          if (prev && prev !== res.cwd) prevCwdRef.current = prev;
+          return res.cwd;
+        });
         setPathInput(res.cwd);
         setEntries(res.entries);
         setWarning(res.warning ?? null);
+        setError(null);
       } catch (e) {
-        setError(String(e));
+        if (!silentOnError) setError(String(e));
       } finally {
         setLoading(false);
       }
@@ -62,6 +123,20 @@ export const SftpPanel: React.FC<Props> = ({ sessionId, downloadDir, active, con
       loadDir();
     }
   }, [connected, loadDir]);
+
+  // Follow terminal `cd` changes when enabled
+  useEffect(() => {
+    if (!connected || !followTerminalCwd || !terminalCwdSync) return;
+    if (terminalCwdSync.seq === lastSyncSeqRef.current) return;
+    lastSyncSeqRef.current = terminalCwdSync.seq;
+    const resolvedTarget = resolveRelativeRemotePath(
+      cwd,
+      terminalCwdSync.path,
+      prevCwdRef.current
+    );
+    if (resolvedTarget === cwd) return;
+    loadDir(resolvedTarget, { resolveSymlink: true, silentOnError: true });
+  }, [connected, followTerminalCwd, terminalCwdSync, cwd, loadDir]);
 
   // Native Tauri Drag-and-Drop upload only when this tab & Files sub-panel are active
   useEffect(() => {
@@ -85,6 +160,10 @@ export const SftpPanel: React.FC<Props> = ({ sessionId, downloadDir, active, con
       unlisten?.();
     };
   }, [active, connected, sessionId, cwd, loadDir]);
+
+  useEffect(() => {
+    setSelectedPath(null);
+  }, [cwd]);
 
   const goParent = () => {
     if (cwd === "/") return;
@@ -218,6 +297,20 @@ export const SftpPanel: React.FC<Props> = ({ sessionId, downloadDir, active, con
     }
   };
 
+  const handleEntryOpen = (entry: RemoteFileEntry) => {
+    if (entry.isDir) {
+      loadDir(entry.path, { resolveSymlink: entry.isSymlink });
+    } else {
+      handleDownload(entry, false);
+    }
+  };
+
+  const handleEntryContextMenu = (e: React.MouseEvent, entry: RemoteFileEntry) => {
+    e.preventDefault();
+    setSelectedPath(entry.path);
+    setContextMenu({ x: e.clientX, y: e.clientY, entry });
+  };
+
   return (
     <div
       className="flex h-full flex-col bg-white text-xs dark:bg-slate-900"
@@ -242,11 +335,61 @@ export const SftpPanel: React.FC<Props> = ({ sessionId, downloadDir, active, con
         </button>
         <button
           title="刷新"
-          onClick={() => loadDir(cwd)}
+          onClick={() => {
+            dirCacheRef.current.delete(cwd);
+            loadDir(cwd, { bypassCache: true });
+          }}
           className="rounded p-1 hover:bg-slate-100 dark:hover:bg-slate-800"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
         </button>
+        {onToggleFollowCwd && (
+          <button
+            title={
+              followTerminalCwd
+                ? "终端 cd 目录自动跟随已开启（点击关闭）"
+                : "终端 cd 目录自动跟随已关闭（点击开启）"
+            }
+            onClick={onToggleFollowCwd}
+            className={`rounded p-1 ${
+              followTerminalCwd
+                ? "bg-sky-100 text-sky-700 dark:bg-sky-900/50 dark:text-sky-300"
+                : "text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            }`}
+          >
+            <Link2 className="h-3.5 w-3.5" />
+          </button>
+        )}
+        {onChangeViewMode && (
+          <div
+            className="inline-flex shrink-0 overflow-hidden rounded border border-slate-300 dark:border-slate-600"
+            role="group"
+            aria-label="文件列表视图切换"
+          >
+            <button
+              title="列表视图"
+              onClick={() => onChangeViewMode("list")}
+              className={`p-1 transition ${
+                viewMode === "list"
+                  ? "bg-sky-100 text-sky-700 dark:bg-sky-900/50 dark:text-sky-300"
+                  : "text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+              }`}
+            >
+              <LayoutList className="h-3.5 w-3.5" />
+            </button>
+            <button
+              title="网格视图"
+              onClick={() => onChangeViewMode("grid")}
+              className={`border-l border-slate-300 p-1 transition dark:border-slate-600 ${
+                viewMode === "grid"
+                  ? "bg-sky-100 text-sky-700 dark:bg-sky-900/50 dark:text-sky-300"
+                  : "text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
         <button
           title="新建文件夹"
           disabled={!connected}
@@ -334,11 +477,66 @@ export const SftpPanel: React.FC<Props> = ({ sessionId, downloadDir, active, con
         </div>
       )}
 
-      {/* File Table */}
-      <div className="flex-1 overflow-y-auto">
+      {/* File List / Grid */}
+      <div
+        className="flex-1 overflow-y-auto"
+        onClick={() => setSelectedPath(null)}
+      >
         {!connected ? (
           <div className="flex h-full items-center justify-center text-slate-400">
             正在等待 SSH 会话就绪...
+          </div>
+        ) : !loading && entries.length === 0 ? (
+          <div className="flex h-full items-center justify-center text-slate-400">
+            当前目录为空
+          </div>
+        ) : viewMode === "grid" ? (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2 p-2.5">
+            {entries.map((entry) => {
+              const isSelected = selectedPath === entry.path;
+              const tooltip = `${entry.name}\n类型: ${entry.isDir ? "文件夹" : "文件"}${
+                entry.isSymlink ? " (符号链接)" : ""
+              }\n大小: ${entry.isDir ? "-" : formatBytes(entry.size)}\n修改时间: ${
+                entry.modifiedAt
+              }\n权限: ${entry.permissions} (${entry.owner}:${entry.group})`;
+              return (
+                <div
+                  key={entry.path}
+                  title={tooltip}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedPath(entry.path);
+                    setContextMenu(null);
+                  }}
+                  onDoubleClick={() => handleEntryOpen(entry)}
+                  onContextMenu={(e) => handleEntryContextMenu(e, entry)}
+                  className={`flex cursor-pointer select-none flex-col items-center gap-1 rounded-lg border p-2 transition ${
+                    isSelected
+                      ? "border-sky-400 bg-sky-50 ring-1 ring-sky-400/50 dark:border-sky-500 dark:bg-sky-900/35"
+                      : "border-transparent hover:border-slate-200 hover:bg-sky-50/70 dark:hover:border-slate-700 dark:hover:bg-slate-800/80"
+                  }`}
+                >
+                  <div className="relative flex h-10 w-10 items-center justify-center">
+                    {entry.isDir ? (
+                      <Folder className="h-8 w-8 text-amber-500" />
+                    ) : (
+                      <FileText className="h-8 w-8 text-slate-400 dark:text-slate-500" />
+                    )}
+                    {entry.isSymlink && (
+                      <span className="absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-white bg-sky-500 text-white dark:border-slate-900">
+                        <Link2 className="h-2 w-2" />
+                      </span>
+                    )}
+                  </div>
+                  <span className="line-clamp-2 w-full break-all text-center text-xs font-medium leading-tight">
+                    {entry.name}
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-400">
+                    {entry.isDir ? "文件夹" : formatBytes(entry.size)}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         ) : (
         <table className="w-full border-collapse text-left text-xs">
@@ -353,18 +551,23 @@ export const SftpPanel: React.FC<Props> = ({ sessionId, downloadDir, active, con
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {entries.map((entry) => (
+            {entries.map((entry) => {
+              const isSelected = selectedPath === entry.path;
+              return (
               <tr
                 key={entry.path}
-                onDoubleClick={() => {
-                  if (entry.isDir) loadDir(entry.path);
-                  else handleDownload(entry, false);
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedPath(entry.path);
+                  setContextMenu(null);
                 }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  setContextMenu({ x: e.clientX, y: e.clientY, entry });
-                }}
-                className="cursor-pointer hover:bg-sky-50 dark:hover:bg-slate-800/80"
+                onDoubleClick={() => handleEntryOpen(entry)}
+                onContextMenu={(e) => handleEntryContextMenu(e, entry)}
+                className={`cursor-pointer ${
+                  isSelected
+                    ? "bg-sky-100/80 dark:bg-sky-900/35"
+                    : "hover:bg-sky-50 dark:hover:bg-slate-800/80"
+                }`}
               >
                 <td className="flex items-center gap-1.5 px-2.5 py-1 font-medium">
                   {entry.isDir ? (
@@ -384,7 +587,8 @@ export const SftpPanel: React.FC<Props> = ({ sessionId, downloadDir, active, con
                   {entry.owner}:{entry.group}
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
         )}

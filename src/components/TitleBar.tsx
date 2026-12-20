@@ -9,6 +9,7 @@ import {
   Minus,
   Square,
   Copy,
+  Settings,
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { TransferEvent, WorkspaceTab } from "../types";
@@ -25,6 +26,7 @@ interface Props {
   onOpenManager: () => void;
   onToggleTransfer: () => void;
   onToggleDarkMode: () => void;
+  onOpenSettings: () => void;
 }
 
 export const TitleBar: React.FC<Props> = ({
@@ -37,6 +39,7 @@ export const TitleBar: React.FC<Props> = ({
   onOpenManager,
   onToggleTransfer,
   onToggleDarkMode,
+  onOpenSettings,
 }) => {
   const [maximized, setMaximized] = useState(false);
   const tauri = isTauriEnv();
@@ -224,6 +227,13 @@ export const TitleBar: React.FC<Props> = ({
             className="rounded p-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
           >
             {darkMode ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            title="设置"
+            onClick={onOpenSettings}
+            className="rounded p-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            <Settings className="h-3.5 w-3.5" />
           </button>
 
           {tauri && !isMac && (

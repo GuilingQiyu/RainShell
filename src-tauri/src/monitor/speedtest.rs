@@ -20,10 +20,7 @@ pub async fn run_speed_test(
     let session = manager.get(session_id).await?;
 
     // Phase 1: Download benchmark (Server -> Client)
-    let mut dl_channel = {
-        let h = session.handle.lock().await;
-        h.channel_open_session().await?
-    };
+    let mut dl_channel = session.handle.channel_open_session().await?;
     dl_channel
         .exec(true, format!("dd if=/dev/zero bs=1M count={size_mb} status=none"))
         .await?;
@@ -60,10 +57,7 @@ pub async fn run_speed_test(
     let dl_bps = dl_bytes as f64 / dl_start.elapsed().as_secs_f64().max(0.001);
 
     // Phase 2: Upload benchmark (Client -> Server)
-    let ul_channel = {
-        let h = session.handle.lock().await;
-        h.channel_open_session().await?
-    };
+    let ul_channel = session.handle.channel_open_session().await?;
     ul_channel.exec(true, "cat > /dev/null").await?;
 
     let chunk = vec![0x55u8; 64 * 1024];

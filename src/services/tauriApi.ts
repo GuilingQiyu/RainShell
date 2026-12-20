@@ -11,6 +11,7 @@ import type {
   ProcessDetail,
   QuickCommand,
   QuickCommandGroup,
+  RemoteCommandHistory,
   ServerMetrics,
   SftpListResult,
   SpeedTestProgress,
@@ -66,6 +67,7 @@ export const api = {
       targetFolderId: targetFolderId ?? null,
       newFolderName: newFolderName ?? null,
     }),
+  loadImageDataUrl: (path: string) => invoke<string>("load_image_data_url", { path }),
   updateSettings: (settings: AppSettings) =>
     invoke<void>("update_settings", { settings }),
 
@@ -75,6 +77,8 @@ export const api = {
   sshWrite: (sessionId: string, data: string) => invoke<void>("ssh_write", { sessionId, data }),
   sshResize: (sessionId: string, cols: number, rows: number) =>
     invoke<void>("ssh_resize", { sessionId, cols, rows }),
+  getRemoteCommandHistory: (sessionId: string, limit = 200) =>
+    invoke<RemoteCommandHistory>("get_remote_command_history", { sessionId, limit }),
 
   getServerMetrics: (sessionId: string) =>
     invoke<ServerMetrics>("get_server_metrics", { sessionId }),
@@ -91,8 +95,12 @@ export const api = {
   runSpeedTest: (sessionId: string, sizeMb: number) =>
     invoke<SpeedTestProgress>("run_speed_test", { sessionId, sizeMb }),
 
-  sftpListDir: (sessionId: string, path?: string) =>
-    invoke<SftpListResult>("sftp_list_dir", { sessionId, path: path ?? null }),
+  sftpListDir: (sessionId: string, path?: string, resolveSymlink = false) =>
+    invoke<SftpListResult>("sftp_list_dir", {
+      sessionId,
+      path: path ?? null,
+      resolveSymlink,
+    }),
   sftpUpload: (sessionId: string, localPath: string, remoteDir: string) =>
     invoke<TransferEvent>("sftp_upload", { sessionId, localPath, remoteDir }),
   sftpDownload: (sessionId: string, remotePath: string, localDir?: string) =>
@@ -128,6 +136,17 @@ export const api = {
   },
   pickDirectory: async (title = "选择文件夹"): Promise<string | null> => {
     const selected = await open({ title, multiple: false, directory: true });
+    return typeof selected === "string" ? selected : null;
+  },
+  pickImageFile: async (title = "选择终端壁纸图片"): Promise<string | null> => {
+    const selected = await open({
+      title,
+      multiple: false,
+      directory: false,
+      filters: [
+        { name: "图片文件", extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg"] },
+      ],
+    });
     return typeof selected === "string" ? selected : null;
   },
   openLocalFolder: (path: string) => openPath(path),

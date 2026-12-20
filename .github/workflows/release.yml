@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (e.g. v0.1.2)"
+        description: "Release tag to publish (e.g. v0.2.0)"
         required: true
-        default: "v0.1.2"
+        default: "v0.2.0"
 
 permissions:
   contents: write
@@ -128,7 +128,7 @@ jobs:
           elif [ "${{ matrix.platform }}" = "windows-latest" ]; then
             cp "$BUNDLE_DIR"/msi/*.msi artifacts/ 2>/dev/null || true
             cp "$BUNDLE_DIR"/nsis/*.exe artifacts/ 2>/dev/null || true
-            7z a "artifacts/RainShell_${TAG}_windows-x86_64-portable.zip" "$RELEASE_DIR/rainshell.exe"
+            cp "$RELEASE_DIR/rainshell.exe" "artifacts/RainShell_${TAG}_windows-x86_64-portable.exe"
           else
             cp "$BUNDLE_DIR"/dmg/*.dmg artifacts/ 2>/dev/null || true
             if [ -d "$BUNDLE_DIR/macos/RainShell.app" ]; then

@@ -4,7 +4,7 @@
 
 ## 核心架构与特性
 
-| 维度 | 传统方案痛点 | RainShell 0.1.2 实现 |
+| 维度 | 传统方案痛点 | RainShell 0.2.0 实现 |
 | :--- | :--- | :--- |
 | 运行时与内存 | JVM 常驻 400MB+ | Tauri 2.0 + 原生 Rust（轻量低占用） |
 | SSH / SFTP 引擎 | 第三方封装易出现 NPE 与阻塞 | 纯 Rust 异步 `russh` + `russh-sftp` (`tokio`) |
@@ -36,6 +36,14 @@
    - 全面移除系统原生 `JavaScript` 弹窗，提供深浅色一致的现代化模态输入与确认框。
 7. **`~/.ssh` 一键扫描导入** (`src-tauri/src/ssh/import.rs` + `SshImportModal.tsx`)
    - 自动解析 `~/.ssh/config`（含 `Include`、`Host *` 继承、端口转发隧道与 `ProxyCommand` 代理）、`known_hosts` 及本地私钥类型，支持筛选、去重与按文件夹批量导入。
+8. **全局设置中心、多套明暗主题与 Konsole 风格终端** (`SettingsModal.tsx` + `src/themes/presets.ts` + `TerminalTab.tsx`)
+   - 内置 6 套均含浅/深两色的 UI 主题、自定义 UI/终端字体字号、可开关展示模块及可拖拽记忆尺寸的边栏与底栏。
+   - 终端支持预设纯色、自定义纯色与本地壁纸背景（含遮罩与模糊度），搭配 9 套 ANSI 配色预设或自定义 16 色调色板，动态热更新不丢失历史输出。
+9. **SFTP 提速、`cd` 自动跟随、列表/网格视图与远端历史** (`src-tauri/src/ssh/sftp.rs` + `history.rs` + `SftpPanel.tsx`)
+   - 开启 `TCP_NODELAY`、无锁 SSH `Handle`、持久化 `browse_sftp` 复用与前端目录缓存大幅加快目录切换；支持终端 `cd` 自动跟随及列表（默认）/ 网格视图切换。
+   - 终端命令栏历史直接读取远端 `.zsh_history` / `.bash_history` / `fish_history` / PowerShell 历史文件（含 Zsh metafied UTF-8 中文逆解码与搜索过滤）。
+10. **显卡 (GPU) 与显存占用监控** (`src-tauri/src/monitor/metrics.rs` + `MonitorSidebar.tsx`)
+    - 支持采集 NVIDIA (`nvidia-smi`) 与 Linux AMD/DRM (`/sys/class/drm`) 显卡利用率与显存占用，默认展示显卡占用率，显存占用率可在设置中开启。
 
 ## 本地构建与运行
 
@@ -77,7 +85,7 @@ NO_STRIP=true npm run tauri build -- --bundles rpm,deb,appimage
 npm run tauri build
 ```
 
-> **GitHub Actions 自动发布**：向仓库推送 `v*` 标签（如 `git tag v0.1.2 && git push origin v0.1.2`）即可触发 `.github/workflows/release.yml`，自动完成 Linux / Windows / macOS 四目标平台编译打包，并从 `Version.md` 提取对应版本的更新日志写入 GitHub Release 页面。
+> **GitHub Actions 自动发布**：向仓库推送 `v*` 标签（如 `git tag v0.2.0 && git push origin v0.2.0`）即可触发 `.github/workflows/release.yml`，自动完成 Linux / Windows / macOS 四目标平台编译打包，并从 `Version.md` 提取对应版本的更新日志写入 GitHub Release 页面。
 
 > **KDE Plasma 6 / Wayland + NVIDIA 提示**：如在 Wayland 下遇到 WebKitGTK DMABUF 渲染闪烁，可附带 `WEBKIT_DISABLE_DMABUF_RENDERER=1` 启动；Fcitx5 中文输入法在 WebKitGTK 下开箱即用。
 

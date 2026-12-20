@@ -1,19 +1,24 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Terminal as TerminalIcon,
   FolderOpen,
   Command as CommandIcon,
 } from "lucide-react";
 import type {
+  AppSettings,
   AppStateStore,
   ConnectionProfile,
-  QuickCommand,
   ServerMetrics,
   SystemInfoDetail,
   TransferEvent,
   WorkspaceTab,
 } from "./types";
 import { api, isTauriEnv } from "./services/tauriApi";
+import {
+  DEFAULT_DISPLAY_ITEMS,
+  DEFAULT_TERMINAL_APPEARANCE,
+  UI_FONT_PRESETS,
+} from "./themes/presets";
 import { StartPage } from "./components/StartPage";
 import { ConnectionManagerModal } from "./components/ConnectionManagerModal";
 import { MonitorSidebar } from "./components/MonitorSidebar";
@@ -28,8 +33,35 @@ import { SpeedTestModal } from "./components/SpeedTestModal";
 import { SystemInfoModal } from "./components/SystemInfoModal";
 import { TransferPopover } from "./components/TransferPopover";
 import { SshImportModal } from "./components/SshImportModal";
+import { SettingsModal } from "./components/SettingsModal";
 
 const START_TAB: WorkspaceTab = { id: "start", kind: "start", title: "起始页" };
+const SIDEBAR_MIN = 190;
+const SIDEBAR_MAX = 420;
+const BOTTOM_MIN = 140;
+const TERMINAL_MIN = 160;
+
+const DEFAULT_SETTINGS: AppSettings = {
+  downloadDir: "~/Downloads/rainshell-downloads",
+  closeManagerOnConnect: true,
+  theme: "light",
+  terminalFontSize: 14,
+  terminalFontFamily:
+    "'JetBrains Mono', 'Cascadia Mono', 'SF Mono', 'Menlo', 'Consolas', 'Noto Sans Mono', monospace",
+  uiColorTheme: "ocean",
+  uiFontFamily: UI_FONT_PRESETS[0].value,
+  uiFontSize: 13,
+  sidebarWidth: 224,
+  bottomPanelHeight: 250,
+  followTerminalCwd: true,
+  sftpViewMode: "list",
+  displayItems: DEFAULT_DISPLAY_ITEMS,
+  terminalAppearance: DEFAULT_TERMINAL_APPEARANCE,
+};
+
+function clamp(val: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, val));
+}
 
 export default function App() {
   const [store, setStore] = useState<AppStateStore>({
@@ -37,6 +69,7 @@ export default function App() {
     connections: [],
     commandGroups: [],
     quickCommands: [],
+    settings: DEFAULT_SETTINGS,
   });
   const [tabs, setTabs] = useState<WorkspaceTab[]>([START_TAB]);
   const [activeTabId, setActiveTabId] = useState<string>("start");
@@ -44,34 +77,128 @@ export default function App() {
 
   const [managerOpen, setManagerOpen] = useState(false);
   const [sshImportOpen, setSshImportOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
   const [speedTestOpen, setSpeedTestOpen] = useState(false);
   const [sysInfoOpen, setSysInfoOpen] = useState(false);
   const [sysInfo, setSysInfo] = useState<SystemInfoDetail | null>(null);
   const [darkMode, setDarkMode] = useState(false);
 
+  const [sidebarWidth, setSidebarWidth] = useState<number>(224);
+  const [bottomHeight, setBottomHeight] = useState<number>(250);
+  const [resizingKind, setResizingKind] = useState<"sidebar" | "bottom" | null>(null);
+  const [wallpaperDataUrl, setWallpaperDataUrl] = useState<string | null>(null);
+
   const [metricsBySession, setMetricsBySession] = useState<Record<string, ServerMetrics>>({});
   const [pingHistory, setPingHistory] = useState<Record<string, number[]>>({});
   const [netHistory, setNetHistory] = useState<
     Record<string, Record<string, { rx: number; tx: number }[]>>
   >({});
+  const [cwdSyncBySession, setCwdSyncBySession] = useState<
+    Record<string, { path: string; seq: number }>
+  >({});
   const [transfers, setTransfers] = useState<TransferEvent[]>([]);
+
+  const splitContainerRef = useRef<HTMLDivElement>(null);
+  const settingsRef = useRef<AppSettings>(DEFAULT_SETTINGS);
+
+  const currentSettings: AppSettings = useMemo(
+    () => ({
+      ...DEFAULT_SETTINGS,
+      ...(store.settings ?? {}),
+      displayItems: { ...DEFAULT_DISPLAY_ITEMS, ...(store.settings?.displayItems ?? {}) },
+      terminalAppearance: {
+        ...DEFAULT_TERMINAL_APPEARANCE,
+        ...(store.settings?.terminalAppearance ?? {}),
+        customPalette: {
+          ...DEFAULT_TERMINAL_APPEARANCE.customPalette,
+          ...(store.settings?.terminalAppearance?.customPalette ?? {}),
+        },
+      },
+    }),
+    [store.settings]
+  );
+  settingsRef.current = currentSettings;
+
+  const displayItems = currentSettings.displayItems ?? DEFAULT_DISPLAY_ITEMS;
+  const terminalAppearance =
+    currentSettings.terminalAppearance ?? DEFAULT_TERMINAL_APPEARANCE;
+  const followTerminalCwd = currentSettings.followTerminalCwd ?? true;
+
+  const resolveDarkMode = useCallback((theme: AppSettings["theme"]) => {
+    if (theme === "dark") return true;
+    if (theme === "light") return false;
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
+  }, []);
 
   const reloadStore = useCallback(async () => {
     if (!isTauriEnv()) return;
     const data = await api.getAppState();
     setStore(data);
-    setDarkMode(data.settings?.theme === "dark");
+    if (data.settings) {
+      setDarkMode(resolveDarkMode(data.settings.theme));
+      if (data.settings.sidebarWidth) {
+        setSidebarWidth(clamp(data.settings.sidebarWidth, SIDEBAR_MIN, SIDEBAR_MAX));
+      }
+      if (data.settings.bottomPanelHeight) {
+        setBottomHeight(Math.max(BOTTOM_MIN, data.settings.bottomPanelHeight));
+      }
+    }
+  }, [resolveDarkMode]);
+
+  const persistSettings = useCallback(async (next: AppSettings) => {
+    setStore((prev) => ({ ...prev, settings: next }));
+    if (isTauriEnv()) {
+      await api.updateSettings(next);
+    }
   }, []);
 
   useEffect(() => {
     reloadStore();
   }, [reloadStore]);
 
+  // Apply light/dark class + UI color theme + UI font variables
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", darkMode);
-  }, [darkMode]);
+    const root = document.documentElement;
+    root.classList.toggle("dark", darkMode);
+    root.setAttribute("data-ui-theme", currentSettings.uiColorTheme ?? "ocean");
+    root.style.setProperty(
+      "--rs-ui-font-family",
+      currentSettings.uiFontFamily ?? UI_FONT_PRESETS[0].value
+    );
+    root.style.setProperty("--rs-ui-font-size", `${currentSettings.uiFontSize ?? 13}px`);
+  }, [
+    darkMode,
+    currentSettings.uiColorTheme,
+    currentSettings.uiFontFamily,
+    currentSettings.uiFontSize,
+  ]);
 
+  // Load wallpaper image as data URL in memory (never saved inside store.json)
+  useEffect(() => {
+    if (
+      terminalAppearance.backgroundMode !== "wallpaper" ||
+      !terminalAppearance.wallpaperPath
+    ) {
+      setWallpaperDataUrl(null);
+      return;
+    }
+    if (!isTauriEnv()) return;
+    let cancelled = false;
+    api
+      .loadImageDataUrl(terminalAppearance.wallpaperPath)
+      .then((url) => {
+        if (!cancelled) setWallpaperDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setWallpaperDataUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [terminalAppearance.backgroundMode, terminalAppearance.wallpaperPath]);
+
+  // Listen to SFTP transfer progress
   useEffect(() => {
     if (!isTauriEnv()) return;
     let unlisten: (() => void) | null = null;
@@ -95,6 +222,47 @@ export default function App() {
       unlisten?.();
     };
   }, []);
+
+  // Drag handlers for resizable left sidebar & bottom panel
+  useEffect(() => {
+    if (!resizingKind) return;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.userSelect = "none";
+
+    let latestSidebar = sidebarWidth;
+    let latestBottom = bottomHeight;
+
+    const onMove = (e: MouseEvent) => {
+      if (resizingKind === "sidebar") {
+        latestSidebar = clamp(e.clientX, SIDEBAR_MIN, SIDEBAR_MAX);
+        setSidebarWidth(latestSidebar);
+      } else if (resizingKind === "bottom" && splitContainerRef.current) {
+        const rect = splitContainerRef.current.getBoundingClientRect();
+        const maxBottom = Math.max(BOTTOM_MIN, rect.height - TERMINAL_MIN);
+        latestBottom = clamp(rect.bottom - e.clientY, BOTTOM_MIN, maxBottom);
+        setBottomHeight(latestBottom);
+      }
+    };
+
+    const onUp = () => {
+      setResizingKind(null);
+      const next: AppSettings = {
+        ...settingsRef.current,
+        sidebarWidth: Math.round(latestSidebar),
+        bottomPanelHeight: Math.round(latestBottom),
+      };
+      persistSettings(next).catch(() => {});
+    };
+
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      document.body.style.userSelect = prevSelect;
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resizingKind, persistSettings]);
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? START_TAB;
   const activeSessionId = activeTab.sessionId ?? null;
@@ -237,7 +405,32 @@ export default function App() {
     }
   };
 
-  const downloadDir = store.settings?.downloadDir ?? "~/Downloads/rainshell-downloads";
+  const handleTerminalCwdChange = useCallback((sessionId: string, path: string) => {
+    setCwdSyncBySession((prev) => ({
+      ...prev,
+      [sessionId]: { path, seq: (prev[sessionId]?.seq ?? 0) + 1 },
+    }));
+  }, []);
+
+  const handleToggleDarkMode = () => {
+    const nextDark = !darkMode;
+    setDarkMode(nextDark);
+    const nextSettings: AppSettings = {
+      ...currentSettings,
+      theme: nextDark ? "dark" : "light",
+    };
+    persistSettings(nextSettings).catch(() => {});
+  };
+
+  const handleToggleFollowCwd = () => {
+    const nextSettings: AppSettings = {
+      ...currentSettings,
+      followTerminalCwd: !followTerminalCwd,
+    };
+    persistSettings(nextSettings).catch(() => {});
+  };
+
+  const downloadDir = currentSettings.downloadDir || "~/Downloads/rainshell-downloads";
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100">
@@ -251,29 +444,50 @@ export default function App() {
         onCloseTab={closeTab}
         onOpenManager={() => setManagerOpen(true)}
         onToggleTransfer={() => setTransferOpen((v) => !v)}
-        onToggleDarkMode={() => setDarkMode((v) => !v)}
+        onToggleDarkMode={handleToggleDarkMode}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       {/* Main Split Workspace */}
-      <div className="flex min-h-0 flex-1">
-        <MonitorSidebar
-          metrics={activeSessionId ? metricsBySession[activeSessionId] ?? null : null}
-          pingHistory={activeSessionId ? pingHistory[activeSessionId] ?? [] : []}
-          netHistoryByNic={activeSessionId ? netHistory[activeSessionId] ?? {} : {}}
-          onOpenSystemInfo={async () => {
-            if (!activeSessionId) return;
-            setSysInfoOpen(true);
-            setSysInfo(null);
-            const info = await api.getSystemInfo(activeSessionId);
-            setSysInfo(info);
-          }}
-          onOpenProcessTab={() => openDiagnosticTab("process")}
-          onOpenNetworkTab={() => openDiagnosticTab("network")}
-          onOpenTracerouteTab={() => openDiagnosticTab("traceroute")}
-          onOpenSpeedTest={() => setSpeedTestOpen(true)}
-        />
+      <div className="relative flex min-h-0 flex-1">
+        {displayItems.showSidebar && (
+          <>
+            <div style={{ width: sidebarWidth }} className="h-full shrink-0">
+              <MonitorSidebar
+                metrics={activeSessionId ? metricsBySession[activeSessionId] ?? null : null}
+                pingHistory={activeSessionId ? pingHistory[activeSessionId] ?? [] : []}
+                netHistoryByNic={activeSessionId ? netHistory[activeSessionId] ?? {} : {}}
+                displayItems={displayItems}
+                onOpenSystemInfo={async () => {
+                  if (!activeSessionId) return;
+                  setSysInfoOpen(true);
+                  setSysInfo(null);
+                  const info = await api.getSystemInfo(activeSessionId);
+                  setSysInfo(info);
+                }}
+                onOpenProcessTab={() => openDiagnosticTab("process")}
+                onOpenNetworkTab={() => openDiagnosticTab("network")}
+                onOpenTracerouteTab={() => openDiagnosticTab("traceroute")}
+                onOpenSpeedTest={() => setSpeedTestOpen(true)}
+              />
+            </div>
+            {/* Vertical resize handle */}
+            <div
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setResizingKind("sidebar");
+              }}
+              title="拖拽调整左侧边栏宽度"
+              className={`w-1 shrink-0 cursor-col-resize transition ${
+                resizingKind === "sidebar"
+                  ? "bg-sky-500"
+                  : "bg-transparent hover:bg-sky-400/70"
+              }`}
+            />
+          </>
+        )}
 
-        <main className="flex min-w-0 flex-1 flex-col">
+        <main ref={splitContainerRef} className="flex min-w-0 flex-1 flex-col">
           {activeTab.kind === "start" && (
             <StartPage
               connections={store.connections}
@@ -316,20 +530,22 @@ export default function App() {
                   key={t.id}
                   className={isVisible ? "flex min-h-0 flex-1 flex-col" : "hidden"}
                 >
-                  <div className="min-h-0 flex-[3]">
+                  <div className="min-h-[160px] flex-1">
                     <TerminalTab
                       sessionId={t.sessionId!}
                       active={isVisible}
                       status={t.status ?? "connecting"}
                       errorMessage={t.errorMessage}
-                      fontSize={store.settings?.terminalFontSize ?? 14}
-                      fontFamily={
-                        store.settings?.terminalFontFamily ??
-                        "'JetBrains Mono', 'Cascadia Mono', 'SF Mono', 'Menlo', 'Consolas', 'Noto Sans Mono', monospace"
-                      }
+                      fontSize={currentSettings.terminalFontSize}
+                      fontFamily={currentSettings.terminalFontFamily}
+                      appearance={terminalAppearance}
+                      wallpaperDataUrl={wallpaperDataUrl}
+                      showCommandBar={displayItems.showCommandBar}
+                      followTerminalCwd={followTerminalCwd}
                       backspaceSequence={t.profile?.advanced.backspaceSequence ?? "del"}
                       deleteSequence={t.profile?.advanced.deleteSequence ?? "vt220"}
                       onBroadcastCommand={broadcastToAllTerminals}
+                      onTerminalCwdChange={(path) => handleTerminalCwdChange(t.sessionId!, path)}
                       onSessionClosed={() =>
                         setTabs((prev) =>
                           prev.map((item) =>
@@ -342,88 +558,137 @@ export default function App() {
                       onReconnect={() => handleReconnect(t)}
                     />
                   </div>
-                  <div className="flex min-h-0 flex-[2] flex-col border-t border-slate-300 dark:border-slate-700">
-                    <div className="flex items-center gap-1 border-b border-slate-200 bg-slate-50 px-2 pt-1 text-xs dark:border-slate-700 dark:bg-slate-800">
-                      <button
-                        onClick={() => setBottomTab("files")}
-                        className={`inline-flex items-center gap-1 rounded-t px-2.5 py-1 ${
-                          bottomTab === "files"
-                            ? "border border-b-0 border-slate-200 bg-white font-medium text-sky-700 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-300"
-                            : "text-slate-500"
+
+                  {displayItems.showBottomPanel && (
+                    <>
+                      {/* Horizontal resize handle */}
+                      <div
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setResizingKind("bottom");
+                        }}
+                        title="拖拽调整底部面板高度"
+                        className={`h-1 shrink-0 cursor-row-resize border-t border-slate-300 transition dark:border-slate-700 ${
+                          resizingKind === "bottom"
+                            ? "bg-sky-500"
+                            : "bg-transparent hover:bg-sky-400/70"
                         }`}
+                      />
+                      <div
+                        style={{ height: bottomHeight }}
+                        className="flex min-h-[140px] shrink-0 flex-col"
                       >
-                        <FolderOpen className="h-3.5 w-3.5" />
-                        文件
-                      </button>
-                      <button
-                        onClick={() => setBottomTab("commands")}
-                        className={`inline-flex items-center gap-1 rounded-t px-2.5 py-1 ${
-                          bottomTab === "commands"
-                            ? "border border-b-0 border-slate-200 bg-white font-medium text-sky-700 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-300"
-                            : "text-slate-500"
-                        }`}
-                      >
-                        <CommandIcon className="h-3.5 w-3.5" />
-                        命令
-                      </button>
-                      <span className="ml-auto flex items-center gap-1 pb-1 text-[11px] text-slate-400">
-                        <TerminalIcon className="h-3 w-3" />
-                        支持直接拖拽文件或文件夹上传
-                      </span>
-                    </div>
-                    <div className="min-h-0 flex-1">
-                      {bottomTab === "files" ? (
-                        <SftpPanel
-                          sessionId={t.sessionId!}
-                          downloadDir={downloadDir}
-                          active={isVisible && bottomTab === "files"}
-                          connected={t.status === "connected"}
-                        />
-                      ) : (
-                        <QuickCommandsPanel
-                          groups={store.commandGroups}
-                          commands={store.quickCommands}
-                          onRunCommand={(cmd, broadcast) => {
-                            if (broadcast) broadcastToAllTerminals(cmd);
-                            else api.sshWrite(t.sessionId!, cmd).catch(() => {});
-                          }}
-                          onAddGroup={async (name) => {
-                            await api.createCommandGroup(name);
-                            reloadStore();
-                          }}
-                          onDeleteGroup={async (id) => {
-                            await api.deleteCommandGroup(id);
-                            reloadStore();
-                          }}
-                          onAddCommand={async (cmd) => {
-                            await api.saveQuickCommand(cmd);
-                            reloadStore();
-                          }}
-                          onDeleteCommand={async (id) => {
-                            await api.deleteQuickCommand(id);
-                            reloadStore();
-                          }}
-                        />
-                      )}
-                    </div>
-                  </div>
+                        <div className="flex items-center gap-1 border-b border-slate-200 bg-slate-50 px-2 pt-1 text-xs dark:border-slate-700 dark:bg-slate-800">
+                          <button
+                            onClick={() => setBottomTab("files")}
+                            className={`inline-flex items-center gap-1 rounded-t px-2.5 py-1 ${
+                              bottomTab === "files"
+                                ? "border border-b-0 border-slate-200 bg-white font-medium text-sky-700 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-300"
+                                : "text-slate-500"
+                            }`}
+                          >
+                            <FolderOpen className="h-3.5 w-3.5" />
+                            文件
+                          </button>
+                          <button
+                            onClick={() => setBottomTab("commands")}
+                            className={`inline-flex items-center gap-1 rounded-t px-2.5 py-1 ${
+                              bottomTab === "commands"
+                                ? "border border-b-0 border-slate-200 bg-white font-medium text-sky-700 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-300"
+                                : "text-slate-500"
+                            }`}
+                          >
+                            <CommandIcon className="h-3.5 w-3.5" />
+                            命令
+                          </button>
+                          <span className="ml-auto flex items-center gap-1 pb-1 text-[11px] text-slate-400">
+                            <TerminalIcon className="h-3 w-3" />
+                            支持直接拖拽文件或文件夹上传
+                          </span>
+                        </div>
+                        <div className="min-h-0 flex-1">
+                          {bottomTab === "files" ? (
+                            <SftpPanel
+                              sessionId={t.sessionId!}
+                              downloadDir={downloadDir}
+                              active={isVisible && bottomTab === "files"}
+                              connected={t.status === "connected"}
+                              followTerminalCwd={followTerminalCwd}
+                              onToggleFollowCwd={handleToggleFollowCwd}
+                              terminalCwdSync={cwdSyncBySession[t.sessionId!] ?? null}
+                              viewMode={currentSettings.sftpViewMode ?? "list"}
+                              onChangeViewMode={(mode) => {
+                                persistSettings({
+                                  ...currentSettings,
+                                  sftpViewMode: mode,
+                                }).catch(() => {});
+                              }}
+                            />
+                          ) : (
+                            <QuickCommandsPanel
+                              groups={store.commandGroups}
+                              commands={store.quickCommands}
+                              onRunCommand={(cmd, broadcast) => {
+                                if (broadcast) broadcastToAllTerminals(cmd);
+                                else api.sshWrite(t.sessionId!, cmd).catch(() => {});
+                              }}
+                              onAddGroup={async (name) => {
+                                await api.createCommandGroup(name);
+                                reloadStore();
+                              }}
+                              onDeleteGroup={async (id) => {
+                                await api.deleteCommandGroup(id);
+                                reloadStore();
+                              }}
+                              onAddCommand={async (cmd) => {
+                                await api.saveQuickCommand(cmd);
+                                reloadStore();
+                              }}
+                              onDeleteCommand={async (id) => {
+                                await api.deleteQuickCommand(id);
+                                reloadStore();
+                              }}
+                            />
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
               );
             })}
         </main>
+
+        {/* Transparent drag shield to avoid losing mousemove over xterm canvas */}
+        {resizingKind && (
+          <div
+            className={`fixed inset-0 z-40 ${
+              resizingKind === "sidebar" ? "cursor-col-resize" : "cursor-row-resize"
+            }`}
+          />
+        )}
       </div>
 
       {/* Modals & Popovers */}
+      <SettingsModal
+        open={settingsOpen}
+        settings={currentSettings}
+        onClose={() => setSettingsOpen(false)}
+        onSave={async (next) => {
+          setDarkMode(resolveDarkMode(next.theme));
+          setSidebarWidth(clamp(next.sidebarWidth ?? 224, SIDEBAR_MIN, SIDEBAR_MAX));
+          setBottomHeight(Math.max(BOTTOM_MIN, next.bottomPanelHeight ?? 250));
+          await persistSettings(next);
+        }}
+      />
+
       <ConnectionManagerModal
         open={managerOpen}
         folders={store.folders}
         connections={store.connections}
-        closeOnConnect={store.settings?.closeManagerOnConnect ?? true}
+        closeOnConnect={currentSettings.closeManagerOnConnect}
         onToggleCloseOnConnect={async (val) => {
-          if (!store.settings) return;
-          const next = { ...store.settings, closeManagerOnConnect: val };
-          await api.updateSettings(next);
-          reloadStore();
+          await persistSettings({ ...currentSettings, closeManagerOnConnect: val });
         }}
         onClose={() => setManagerOpen(false)}
         onConnect={handleConnect}
@@ -459,9 +724,7 @@ export default function App() {
         transfers={transfers}
         downloadDir={downloadDir}
         onChangeDownloadDir={async (dir) => {
-          if (!store.settings) return;
-          await api.updateSettings({ ...store.settings, downloadDir: dir });
-          reloadStore();
+          await persistSettings({ ...currentSettings, downloadDir: dir });
         }}
         onClearFinished={() =>
           setTransfers((prev) => prev.filter((t) => t.status === "running"))

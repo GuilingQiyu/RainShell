@@ -66,12 +66,81 @@ export interface QuickCommand {
   autoEnter: boolean;
 }
 
+export interface DisplayItemsConfig {
+  showSidebar: boolean;
+  showHostInfo: boolean;
+  showUptimeLoad: boolean;
+  showCpu: boolean;
+  showMemory: boolean;
+  showSwap: boolean;
+  showGpuUtil: boolean;
+  showGpuVram: boolean;
+  showTopProcesses: boolean;
+  showNetworkChart: boolean;
+  showLatencyChart: boolean;
+  showDiagnosticButtons: boolean;
+  showDisks: boolean;
+  showBottomPanel: boolean;
+  showCommandBar: boolean;
+}
+
+export interface TerminalColorPalette {
+  foreground: string;
+  cursor: string;
+  selectionBackground: string;
+  black: string;
+  red: string;
+  green: string;
+  yellow: string;
+  blue: string;
+  magenta: string;
+  cyan: string;
+  white: string;
+  brightBlack: string;
+  brightRed: string;
+  brightGreen: string;
+  brightYellow: string;
+  brightBlue: string;
+  brightMagenta: string;
+  brightCyan: string;
+  brightWhite: string;
+}
+
+export interface TerminalAppearanceConfig {
+  backgroundMode: "preset_solid" | "custom_solid" | "wallpaper";
+  colorPresetId: string;
+  customBgColor: string;
+  useCustomPalette: boolean;
+  customPalette: TerminalColorPalette;
+  wallpaperPath: string;
+  wallpaperOverlayColor: string;
+  wallpaperOverlayOpacity: number;
+  wallpaperBlurPx: number;
+  wallpaperFit: "cover" | "contain" | "fill" | "repeat";
+}
+
+export type SftpViewMode = "list" | "grid";
+
 export interface AppSettings {
   downloadDir: string;
   closeManagerOnConnect: boolean;
   theme: "light" | "dark" | "system";
   terminalFontSize: number;
   terminalFontFamily: string;
+  uiColorTheme?: string;
+  uiFontFamily?: string;
+  uiFontSize?: number;
+  sidebarWidth?: number;
+  bottomPanelHeight?: number;
+  followTerminalCwd?: boolean;
+  sftpViewMode?: SftpViewMode;
+  displayItems?: DisplayItemsConfig;
+  terminalAppearance?: TerminalAppearanceConfig;
+}
+
+export interface RemoteCommandHistory {
+  commands: string[];
+  sources: string[];
 }
 
 export interface AppStateStore {
@@ -103,6 +172,15 @@ export interface NicThroughput {
   txBytesPerSec: number;
 }
 
+export interface GpuUsageItem {
+  index: number;
+  name: string;
+  utilPct: number;
+  vramUsedMb: number;
+  vramTotalMb: number;
+  vramPct: number;
+}
+
 export interface ServerMetrics {
   host: string;
   uptimeText: string;
@@ -114,6 +192,7 @@ export interface ServerMetrics {
   swapUsedMb: number;
   swapTotalMb: number;
   swapPct: number;
+  gpus: GpuUsageItem[];
   topProcesses: TopProcessItem[];
   nics: NicThroughput[];
   disks: DiskUsageItem[];

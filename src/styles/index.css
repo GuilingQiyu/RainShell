@@ -2,22 +2,193 @@
 @tailwind components;
 @tailwind utilities;
 
-html, body, #root {
+/* Default theme tokens (ocean) */
+:root,
+html[data-ui-theme="ocean"] {
+  --rs-slate-50: 248 250 252;
+  --rs-slate-100: 241 245 249;
+  --rs-slate-200: 226 232 240;
+  --rs-slate-300: 203 213 225;
+  --rs-slate-400: 148 163 184;
+  --rs-slate-500: 100 116 139;
+  --rs-slate-600: 71 85 105;
+  --rs-slate-700: 51 65 85;
+  --rs-slate-800: 30 41 59;
+  --rs-slate-900: 15 23 42;
+  --rs-slate-950: 2 6 23;
+
+  --rs-sky-50: 240 249 255;
+  --rs-sky-100: 224 242 254;
+  --rs-sky-200: 186 230 253;
+  --rs-sky-300: 125 211 252;
+  --rs-sky-400: 56 189 248;
+  --rs-sky-500: 14 165 233;
+  --rs-sky-600: 2 132 199;
+  --rs-sky-700: 3 105 161;
+  --rs-sky-800: 7 89 133;
+  --rs-sky-900: 12 74 110;
+  --rs-sky-950: 8 47 73;
+}
+
+/* KDE Breeze theme */
+html[data-ui-theme="breeze"] {
+  --rs-slate-50: 247 248 249;
+  --rs-slate-100: 239 240 241;
+  --rs-slate-200: 222 226 230;
+  --rs-slate-300: 196 202 208;
+  --rs-slate-400: 145 153 161;
+  --rs-slate-500: 102 110 119;
+  --rs-slate-600: 66 74 82;
+  --rs-slate-700: 49 54 59;
+  --rs-slate-800: 35 38 41;
+  --rs-slate-900: 27 30 32;
+  --rs-slate-950: 19 21 23;
+
+  --rs-sky-50: 235 247 253;
+  --rs-sky-100: 209 236 250;
+  --rs-sky-200: 165 218 246;
+  --rs-sky-300: 104 195 241;
+  --rs-sky-400: 61 174 233;
+  --rs-sky-500: 41 155 218;
+  --rs-sky-600: 29 131 191;
+  --rs-sky-700: 21 106 158;
+  --rs-sky-800: 18 86 128;
+  --rs-sky-900: 15 68 102;
+  --rs-sky-950: 10 43 66;
+}
+
+/* Nord Frost theme */
+html[data-ui-theme="nord"] {
+  --rs-slate-50: 245 247 250;
+  --rs-slate-100: 236 239 244;
+  --rs-slate-200: 229 233 240;
+  --rs-slate-300: 216 222 233;
+  --rs-slate-400: 145 157 177;
+  --rs-slate-500: 106 119 142;
+  --rs-slate-600: 76 86 106;
+  --rs-slate-700: 67 76 94;
+  --rs-slate-800: 59 66 82;
+  --rs-slate-900: 46 52 64;
+  --rs-slate-950: 34 39 48;
+
+  --rs-sky-50: 237 245 248;
+  --rs-sky-100: 217 234 240;
+  --rs-sky-200: 187 217 229;
+  --rs-sky-300: 143 188 187;
+  --rs-sky-400: 136 192 208;
+  --rs-sky-500: 129 161 193;
+  --rs-sky-600: 94 129 172;
+  --rs-sky-700: 76 106 145;
+  --rs-sky-800: 62 86 119;
+  --rs-sky-900: 50 69 96;
+  --rs-sky-950: 34 46 65;
+}
+
+/* Emerald Forest theme */
+html[data-ui-theme="emerald"] {
+  --rs-slate-50: 247 250 248;
+  --rs-slate-100: 238 244 240;
+  --rs-slate-200: 220 231 224;
+  --rs-slate-300: 194 210 200;
+  --rs-slate-400: 135 157 144;
+  --rs-slate-500: 92 115 102;
+  --rs-slate-600: 62 82 71;
+  --rs-slate-700: 44 61 52;
+  --rs-slate-800: 26 40 33;
+  --rs-slate-900: 15 26 21;
+  --rs-slate-950: 8 15 12;
+
+  --rs-sky-50: 236 253 245;
+  --rs-sky-100: 209 250 229;
+  --rs-sky-200: 167 243 208;
+  --rs-sky-300: 110 231 183;
+  --rs-sky-400: 52 211 153;
+  --rs-sky-500: 16 185 129;
+  --rs-sky-600: 5 150 105;
+  --rs-sky-700: 4 120 87;
+  --rs-sky-800: 6 95 70;
+  --rs-sky-900: 6 78 59;
+  --rs-sky-950: 2 44 34;
+}
+
+/* Catppuccin Nebula theme */
+html[data-ui-theme="catppuccin"] {
+  --rs-slate-50: 244 244 248;
+  --rs-slate-100: 234 234 242;
+  --rs-slate-200: 217 217 230;
+  --rs-slate-300: 193 194 214;
+  --rs-slate-400: 140 143 171;
+  --rs-slate-500: 108 111 133;
+  --rs-slate-600: 76 79 105;
+  --rs-slate-700: 69 71 90;
+  --rs-slate-800: 49 50 68;
+  --rs-slate-900: 30 30 46;
+  --rs-slate-950: 24 24 37;
+
+  --rs-sky-50: 245 240 255;
+  --rs-sky-100: 233 222 255;
+  --rs-sky-200: 214 196 254;
+  --rs-sky-300: 203 166 247;
+  --rs-sky-400: 180 142 245;
+  --rs-sky-500: 155 110 238;
+  --rs-sky-600: 136 57 239;
+  --rs-sky-700: 114 44 207;
+  --rs-sky-800: 93 36 168;
+  --rs-sky-900: 74 30 132;
+  --rs-sky-950: 47 18 87;
+}
+
+/* Warm Amber theme */
+html[data-ui-theme="amber"] {
+  --rs-slate-50: 250 248 245;
+  --rs-slate-100: 244 240 234;
+  --rs-slate-200: 231 224 214;
+  --rs-slate-300: 212 201 186;
+  --rs-slate-400: 161 148 131;
+  --rs-slate-500: 120 107 91;
+  --rs-slate-600: 84 74 62;
+  --rs-slate-700: 66 57 47;
+  --rs-slate-800: 41 35 29;
+  --rs-slate-900: 28 24 20;
+  --rs-slate-950: 17 14 11;
+
+  --rs-sky-50: 255 251 235;
+  --rs-sky-100: 254 243 199;
+  --rs-sky-200: 253 230 138;
+  --rs-sky-300: 252 211 77;
+  --rs-sky-400: 251 191 36;
+  --rs-sky-500: 245 158 11;
+  --rs-sky-600: 217 119 6;
+  --rs-sky-700: 180 83 9;
+  --rs-sky-800: 146 64 14;
+  --rs-sky-900: 120 53 15;
+  --rs-sky-950: 69 26 3;
+}
+
+html,
+body,
+#root {
   height: 100%;
   margin: 0;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--rs-ui-font-size, 13px);
+  font-family: var(--rs-ui-font-family, system-ui, -apple-system, 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei UI', sans-serif);
 }
 
-/* Crisp scrollbars matching KDE Plasma Breeze */
+/* Transparent xterm viewport so Konsole-style wallpaper background shines through */
+.xterm-transparent .xterm .xterm-viewport {
+  background-color: transparent !important;
+}
+
+/* Crisp scrollbars matching active theme */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.35);
+  background: rgb(var(--rs-slate-500) / 0.35);
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.6);
+  background: rgb(var(--rs-slate-500) / 0.6);
 }

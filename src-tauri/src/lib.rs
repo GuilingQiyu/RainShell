@@ -6,8 +6,9 @@ mod storage;
 
 use models::{
     AppSettings, AppStateStore, ConnectionFolder, ConnectionProfile, NetworkConnectionEntry,
-    ProcessDetail, QuickCommand, QuickCommandGroup, ServerMetrics, SftpListResult,
-    SpeedTestProgress, SshDirScanReport, SystemInfoDetail, TracerouteReport, TransferEvent,
+    ProcessDetail, QuickCommand, QuickCommandGroup, RemoteCommandHistory, ServerMetrics,
+    SftpListResult, SpeedTestProgress, SshDirScanReport, SystemInfoDetail, TracerouteReport,
+    TransferEvent,
 };
 use monitor::metrics::MetricsSamplerState;
 use parking_lot::Mutex;
@@ -185,6 +186,11 @@ fn import_ssh_connections(
 }
 
 #[tauri::command]
+fn load_image_data_url(path: String) -> Result<String, String> {
+    storage::load_image_data_url(&path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn update_settings(runtime: State<'_, AppRuntime>, settings: AppSettings) -> Result<(), String> {
     let mut store = runtime.store.lock();
     store.settings = Some(settings);
@@ -253,6 +259,17 @@ async fn ssh_resize(
     runtime
         .sessions
         .resize_pty(&session_id, cols, rows)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_remote_command_history(
+    runtime: State<'_, AppRuntime>,
+    session_id: String,
+    limit: Option<usize>,
+) -> Result<RemoteCommandHistory, String> {
+    ssh::history::fetch_remote_history(&runtime.sessions, &session_id, limit.unwrap_or(200))
         .await
         .map_err(|e| e.to_string())
 }
@@ -333,10 +350,16 @@ async fn sftp_list_dir(
     runtime: State<'_, AppRuntime>,
     session_id: String,
     path: Option<String>,
+    resolve_symlink: Option<bool>,
 ) -> Result<SftpListResult, String> {
-    ssh::sftp::list_directory(&runtime.sessions, &session_id, path)
-        .await
-        .map_err(|e| e.to_string())
+    ssh::sftp::list_directory(
+        &runtime.sessions,
+        &session_id,
+        path,
+        resolve_symlink.unwrap_or(false),
+    )
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -455,11 +478,13 @@ pub fn run() {
             clear_recent_connections,
             scan_ssh_dir,
             import_ssh_connections,
+            load_image_data_url,
             update_settings,
             ssh_connect,
             ssh_disconnect,
             ssh_write,
             ssh_resize,
+            get_remote_command_history,
             get_server_metrics,
             get_system_info,
             list_processes,

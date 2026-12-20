@@ -1,5 +1,30 @@
 # RainShell 版本发布记录 (Version History)
 
+## v0.2.0 (2026-12-20)
+
+### 新增特性与体验升级
+- **全局设置中心与多套明暗主题 (`SettingsModal.tsx` + `src/themes/presets.ts`)**：
+  - 新增四分页设置中心（外观与主题 / 终端与背景 / 界面展示项 / 行为与传输），并修复未保存状态下因后台监控轮询导致当前选择项自动跳回已保存设置的问题。
+  - 内置 6 套 UI 颜色主题（Ocean、Breeze、Nord、Emerald、Catppuccin、Amber），每套均提供浅色与深色两套完整配色，支持自定义 UI 界面字体与字号。
+  - 参考 Konsole 的终端背景与色彩系统：支持预设纯色、自定义纯色与本地壁纸背景（含遮罩颜色/透明度、模糊度与填充方式，配置仅保存文件路径），搭配 9 套 ANSI 配色预设或自定义 16 色调色板，动态热更新且不丢失终端历史缓冲。
+  - 支持按模块自由开关边栏、底栏、命令栏及各项监控卡片/图表/快捷工具，完整向下兼容旧版配置文件。
+- **可调节边栏与底栏布局 (`App.tsx`)**：
+  - 左侧监控栏（`190px–420px`）与底部面板（最小 `140px`，保证终端区域高度 `>= 160px`）支持拖拽分隔条实时调整大小并自动持久化，设置内支持一键恢复默认尺寸。
+- **SFTP 双击目录提速、终端 `cd` 自动跟随与列表/网格视图 (`session.rs` + `sftp.rs` + `SftpPanel.tsx`)**：
+  - **目录访问提速**：直连与代理 TCP 连接启用 `TCP_NODELAY`；SSH `Handle` 改为无锁 `Arc` 消除与 2.5s 监控采样的锁竞争；连接后后台异步预热并持久化复用 `browse_sftp` 会话（`mkdir`/`rename` 同步复用）；干净的非符号链接绝对路径跳过 `canonicalize` 额外往返；前端增加按会话隔离的目录缓存实现重访/返回上级瞬显。
+  - **终端 `cd` 目录联动**：通过 OSC 7、OSC 0/2 与 `cd` 命令回退解析自动同步切换底部 SFTP 目录（支持相对路径、`..`、`-`、`~`），默认开启，可在设置或工具栏快捷开关。
+  - **列表 / 网格双视图**：文件面板支持**列表视图（默认）**与**网格卡片视图**一键切换并持久化偏好。
+- **显卡 (GPU) 与显存占用监控 (`monitor/metrics.rs` + `MonitorSidebar.tsx`)**：
+  - 新增 GPU 监控采集，优先读取 NVIDIA (`nvidia-smi`)，回退读取 Linux AMD/DRM (`/sys/class/drm/card*/device`) 显卡利用率与显存占用；默认开启显卡占用率显示，可在设置中自由开关显卡占用率与显存占用率。
+- **读取远端服务器命令历史 (`ssh/history.rs` + `TerminalTab.tsx`)**：
+  - 终端底部命令栏「历史」改为直接读取远端服务器历史文件（支持 `$HISTFILE`、`.zsh_history`、`.zhistory`、`.bash_history`、`fish_history`、`.ash_history`、`.sh_history`、`.ksh_history`、`.mksh_history` 及 Windows PowerShell `PSReadLine` 回退），支持 Bash 时间戳过滤、Zsh 扩展格式/多行续行与 Zsh metafied UTF-8 中文逆解码、Fish 历史解析、关键字搜索及 `↑`/`↓` 键快速调用。
+
+### 构建与发布优化
+- **Windows 便携包产物优化 (`.github/workflows/release.yml`)**：
+  - GitHub Release 中的 Windows 便携版改为直接输出单文件 `RainShell_<tag>_windows-x86_64-portable.exe`，移除多层嵌套目录压缩结构，下载即可直接运行。
+
+---
+
 ## v0.1.2 (2026-12-18)
 
 ### 新增特性

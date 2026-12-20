@@ -38,9 +38,11 @@ pub struct ActiveSshSession {
     #[allow(dead_code)]
     pub id: String,
     pub profile: ConnectionProfile,
-    pub handle: Arc<Mutex<Handle<ClientHandler>>>,
+    pub handle: Arc<Handle<ClientHandler>>,
     pub shell_tx: mpsc::UnboundedSender<ShellInput>,
     pub sftp_cwd: Arc<Mutex<Option<String>>>,
+    pub home_dir: Arc<Mutex<Option<String>>>,
+    pub browse_sftp: Arc<Mutex<Option<Arc<russh_sftp::client::SftpSession>>>>,
     pub cancel_tunnels: Vec<tokio::task::AbortHandle>,
 }
 
@@ -72,9 +74,14 @@ impl SessionManager {
                 .await
                 .with_context(|| format!("SSH handshake via proxy to {addr} failed"))?
         } else {
-            client::connect(config, addr.as_str(), ClientHandler)
+            let stream = TcpStream::connect(addr.as_str())
                 .await
-                .with_context(|| format!("Failed to connect to {addr}"))?
+                .with_context(|| format!("Failed to connect to {addr}"))?;
+            // Disable Nagle's algorithm so small interactive/SFTP packets are sent immediately
+            let _ = stream.set_nodelay(true);
+            client::connect_stream(config, stream, ClientHandler)
+                .await
+                .with_context(|| format!("SSH handshake to {addr} failed"))?
         };
 
         authenticate(&mut handle, &profile).await?;
@@ -99,7 +106,7 @@ impl SessionManager {
             run_shell_loop(channel, &mut shell_rx, app_clone, sid_clone).await;
         });
 
-        let shared_handle = Arc::new(Mutex::new(handle));
+        let shared_handle = Arc::new(handle);
         let mut cancel_tunnels = Vec::new();
         for rule in &profile.tunnels {
             if rule.enabled {
@@ -115,7 +122,14 @@ impl SessionManager {
             handle: shared_handle,
             shell_tx,
             sftp_cwd: Arc::new(Mutex::new(None)),
+            home_dir: Arc::new(Mutex::new(None)),
+            browse_sftp: Arc::new(Mutex::new(None)),
             cancel_tunnels,
+        });
+
+        let warmup_session = session.clone();
+        tokio::spawn(async move {
+            let _ = crate::ssh::sftp::warm_up_browse_sftp(&warmup_session).await;
         });
 
         self.sessions.lock().await.insert(session_id, session);
@@ -136,9 +150,12 @@ impl SessionManager {
             for abort in &session.cancel_tunnels {
                 abort.abort();
             }
+            *session.browse_sftp.lock().await = None;
             let _ = session.shell_tx.send(ShellInput::Close);
-            let h = session.handle.lock().await;
-            let _ = h.disconnect(Disconnect::ByApplication, "closed", "en").await;
+            let _ = session
+                .handle
+                .disconnect(Disconnect::ByApplication, "closed", "en")
+                .await;
         }
         Ok(())
     }
@@ -160,12 +177,9 @@ impl SessionManager {
     }
 
     /// Runs a non-interactive command via an SSH Exec channel and collects stdout.
-    pub async fn exec_command(&self, session_id: &str, command: &str) -> Result<String> {
+    pub async fn exec_command_bytes(&self, session_id: &str, command: &str) -> Result<Vec<u8>> {
         let session = self.get(session_id).await?;
-        let mut channel = {
-            let h = session.handle.lock().await;
-            h.channel_open_session().await?
-        };
+        let mut channel = session.handle.channel_open_session().await?;
         channel.exec(true, command).await?;
         let mut output = Vec::new();
         while let Some(msg) = channel.wait().await {
@@ -175,6 +189,11 @@ impl SessionManager {
                 _ => {}
             }
         }
+        Ok(output)
+    }
+
+    pub async fn exec_command(&self, session_id: &str, command: &str) -> Result<String> {
+        let output = self.exec_command_bytes(session_id, command).await?;
         Ok(String::from_utf8_lossy(&output).to_string())
     }
 }
@@ -324,6 +343,7 @@ async fn connect_via_proxy(profile: &ConnectionProfile) -> Result<TcpStream> {
     let mut stream = TcpStream::connect(&proxy_addr)
         .await
         .with_context(|| format!("无法连接代理服务器 {proxy_addr}"))?;
+    let _ = stream.set_nodelay(true);
 
     if profile.proxy.proxy_type.eq_ignore_ascii_case("http") {
         let auth_header = profile
@@ -419,7 +439,7 @@ async fn connect_via_proxy(profile: &ConnectionProfile) -> Result<TcpStream> {
 }
 
 async fn spawn_tunnel(
-    handle: Arc<Mutex<Handle<ClientHandler>>>,
+    handle: Arc<Handle<ClientHandler>>,
     rule: TunnelRule,
 ) -> Result<tokio::task::AbortHandle> {
     match rule.tunnel_type.as_str() {
@@ -431,17 +451,14 @@ async fn spawn_tunnel(
                     let target_host = rule.target_host.clone();
                     let target_port = rule.target_port;
                     tokio::spawn(async move {
-                        let channel_res = {
-                            let guard = h.lock().await;
-                            guard
-                                .channel_open_direct_tcpip(
-                                    target_host,
-                                    target_port as u32,
-                                    peer.ip().to_string(),
-                                    peer.port() as u32,
-                                )
-                                .await
-                        };
+                        let channel_res = h
+                            .channel_open_direct_tcpip(
+                                target_host,
+                                target_port as u32,
+                                peer.ip().to_string(),
+                                peer.port() as u32,
+                            )
+                            .await;
                         if let Ok(channel) = channel_res {
                             let mut ssh_stream = channel.into_stream();
                             let _ = tokio::io::copy_bidirectional(&mut inbound, &mut ssh_stream).await;
@@ -470,7 +487,7 @@ async fn spawn_tunnel(
 async fn handle_socks5_tunnel(
     inbound: &mut TcpStream,
     peer: std::net::SocketAddr,
-    handle: Arc<Mutex<Handle<ClientHandler>>>,
+    handle: Arc<Handle<ClientHandler>>,
 ) -> Result<()> {
     let mut header = [0u8; 2];
     inbound.read_exact(&mut header).await?;
@@ -520,17 +537,14 @@ async fn handle_socks5_tunnel(
     inbound.read_exact(&mut port_buf).await?;
     let target_port = u16::from_be_bytes(port_buf);
 
-    let channel_res = {
-        let guard = handle.lock().await;
-        guard
-            .channel_open_direct_tcpip(
-                target_host,
-                target_port as u32,
-                peer.ip().to_string(),
-                peer.port() as u32,
-            )
-            .await
-    };
+    let channel_res = handle
+        .channel_open_direct_tcpip(
+            target_host,
+            target_port as u32,
+            peer.ip().to_string(),
+            peer.port() as u32,
+        )
+        .await;
 
     match channel_res {
         Ok(channel) => {
