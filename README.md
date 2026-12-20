@@ -1,6 +1,6 @@
 # RainShell
 
-基于 **Tauri 2.0 + Rust (`russh` / `russh-sftp` / `tokio`) + React 18 + TypeScript + Tailwind CSS + xterm.js** 开发的现代化跨平台 SSH / SFTP 与服务器运维诊断工具，完整复刻高效双栏运维交互布局，并针对 Linux (Wayland / KDE Plasma / HiDPI) 与现代发行版（Debian 13/14、Ubuntu 24.04、openSUSE Tumbleweed）深度优化。
+基于 **Tauri 2.0 + Rust (`russh` / `russh-sftp` / `tokio`) + React 18 + TypeScript + Tailwind CSS + xterm.js** 开发的现代化跨平台 SSH / SFTP 与服务器运维诊断工具，高效双栏运维交互布局，并针对 Linux (Wayland / KDE Plasma / HiDPI) 与现代发行版（Debian 13/14、Ubuntu 24.04、openSUSE Tumbleweed）深度优化。
 
 ![RainShell 界面预览](docs/rainshell.png)
 
