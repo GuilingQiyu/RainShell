@@ -175,10 +175,27 @@ fn parse_ping_rtt_ms(stdout: &str) -> Option<f64> {
     None
 }
 
+pub struct MetricsProbeOptions {
+    pub include_top_processes: bool,
+    pub include_gpu: bool,
+    pub include_disks: bool,
+}
+
+impl Default for MetricsProbeOptions {
+    fn default() -> Self {
+        Self {
+            include_top_processes: true,
+            include_gpu: true,
+            include_disks: true,
+        }
+    }
+}
+
 pub async fn collect_metrics(
     manager: &SessionManager,
     sampler: &MetricsSamplerState,
     session_id: &str,
+    opts: MetricsProbeOptions,
 ) -> Result<ServerMetrics> {
     let session = manager.get(session_id).await?;
     let host = session.profile.host.clone();
@@ -205,20 +222,35 @@ pub async fn collect_metrics(
         });
     }
 
-    let probe_script = r#"
+    let mut probe_script = String::from(
+        r#"SELF_PID=$$
+PARENT_PID=${PPID:-0}
 echo "===UPTIME==="; cat /proc/uptime
 echo "===LOAD==="; cat /proc/loadavg
 echo "===CPU==="; head -n 1 /proc/stat
 echo "===MEM==="; cat /proc/meminfo
 echo "===NET==="; cat /proc/net/dev
 echo "===NET_META==="; ip -o route show default 2>/dev/null; echo "---ADDR---"; ip -o addr show scope global 2>/dev/null
-echo "===DISK==="; df -B1 -P -x tmpfs -x devtmpfs -x squashfs 2>/dev/null || df -B1 -P
-echo "===GPU==="; if command -v nvidia-smi >/dev/null 2>&1; then nvidia-smi --query-gpu=index,name,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null | sed 's/^/NV|/'; fi; for g in /sys/class/drm/card[0-9]*/device/gpu_busy_percent; do [ -r "$g" ] || continue; d=$(dirname "$g"); c=$(basename "$(dirname "$d")"); u=$(cat "$g" 2>/dev/null || echo 0); mu=$(cat "$d/mem_info_vram_used" 2>/dev/null || echo 0); mt=$(cat "$d/mem_info_vram_total" 2>/dev/null || echo 0); echo "DRM|$c|$u|$mu|$mt"; done
-echo "===TOP==="; ps -eo pid=,rss=,pcpu=,comm= --sort=-pcpu 2>/dev/null | head -n 15
-"#;
+"#,
+    );
+    if opts.include_disks {
+        probe_script.push_str(
+            "echo \"===DISK===\"; df -B1 -P -x tmpfs -x devtmpfs -x squashfs 2>/dev/null || df -B1 -P\n",
+        );
+    }
+    if opts.include_gpu {
+        probe_script.push_str(
+            "echo \"===GPU===\"; if command -v nvidia-smi >/dev/null 2>&1; then nvidia-smi --query-gpu=index,name,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null | sed 's/^/NV|/'; fi; for g in /sys/class/drm/card[0-9]*/device/gpu_busy_percent; do [ -r \"$g\" ] || continue; d=$(dirname \"$g\"); c=$(basename \"$(dirname \"$d\")\"); u=$(cat \"$g\" 2>/dev/null || echo 0); mu=$(cat \"$d/mem_info_vram_used\" 2>/dev/null || echo 0); mt=$(cat \"$d/mem_info_vram_total\" 2>/dev/null || echo 0); echo \"DRM|$c|$u|$mu|$mt\"; done\n",
+        );
+    }
+    if opts.include_top_processes {
+        probe_script.push_str(
+            "echo \"===TOP===\"; LC_ALL=C ps -eo pid=,rss=,pcpu=,comm= --sort=-pcpu 2>/dev/null | awk -v sp=\"$SELF_PID\" -v pp=\"$PARENT_PID\" '$1 == sp || $1 == pp || $4 == \"ps\" || $4 == \"awk\" { next } count < 15 { print; count++ }'\n",
+        );
+    }
 
     let (raw_res, (ping_ms, ping_method)) = tokio::join!(
-        manager.exec_command(session_id, probe_script),
+        manager.exec_command(session_id, &probe_script),
         measure_session_latency(&session)
     );
     let raw = raw_res?;

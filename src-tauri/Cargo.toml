@@ -1,6 +1,6 @@
 [package]
 name = "rainshell"
-version = "0.2.0"
+version = "0.2.1"
 description = "RainShell - Modern cross-platform SSH, SFTP & Server Diagnostics client built with Tauri 2.0 + Rust + React"
 authors = ["RainShell Contributors"]
 license = "AGPL-3.0-or-later"

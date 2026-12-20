@@ -279,9 +279,27 @@ async fn get_server_metrics(
     runtime: State<'_, AppRuntime>,
     session_id: String,
 ) -> Result<ServerMetrics, String> {
-    monitor::metrics::collect_metrics(&runtime.sessions, &runtime.metrics_sampler, &session_id)
-        .await
-        .map_err(|e| e.to_string())
+    let opts = {
+        let store = runtime.store.lock();
+        if let Some(settings) = &store.settings {
+            let di = &settings.display_items;
+            monitor::metrics::MetricsProbeOptions {
+                include_top_processes: di.show_sidebar && di.show_top_processes,
+                include_gpu: di.show_sidebar && (di.show_gpu_util || di.show_gpu_vram),
+                include_disks: di.show_sidebar && di.show_disks,
+            }
+        } else {
+            monitor::metrics::MetricsProbeOptions::default()
+        }
+    };
+    monitor::metrics::collect_metrics(
+        &runtime.sessions,
+        &runtime.metrics_sampler,
+        &session_id,
+        opts,
+    )
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

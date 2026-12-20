@@ -271,43 +271,71 @@ export default function App() {
     : undefined;
   const isActiveSessionConnected = activeTerminalTab?.status === "connected";
 
-  // Poll server metrics + local Ping RTT every 2.5s only when the active session is connected
+  // Poll server metrics + local Ping RTT sequentially (2.5s after previous poll finishes)
+  // only when the active session is connected, sidebar is visible, and window is not hidden
   useEffect(() => {
-    if (!activeSessionId || !isActiveSessionConnected || !isTauriEnv()) return;
+    if (
+      !activeSessionId ||
+      !isActiveSessionConnected ||
+      !displayItems.showSidebar ||
+      !isTauriEnv()
+    ) {
+      return;
+    }
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      timer = setTimeout(poll, 2500);
+    };
+
     const poll = async () => {
-      try {
-        const m = await api.getServerMetrics(activeSessionId);
-        if (cancelled) return;
-        setMetricsBySession((prev) => ({ ...prev, [activeSessionId]: m }));
-        if (m.pingMs != null) {
-          setPingHistory((prev) => ({
-            ...prev,
-            [activeSessionId]: [...(prev[activeSessionId] ?? []), m.pingMs!].slice(-30),
-          }));
-        }
-        setNetHistory((prev) => {
-          const prevSession = prev[activeSessionId] ?? {};
-          const nextSession: Record<string, { rx: number; tx: number }[]> = { ...prevSession };
-          for (const nic of m.nics) {
-            nextSession[nic.name] = [
-              ...(prevSession[nic.name] ?? []),
-              { rx: nic.rxBytesPerSec, tx: nic.txBytesPerSec },
-            ].slice(-30);
+      if (cancelled) return;
+      if (!document.hidden) {
+        try {
+          const m = await api.getServerMetrics(activeSessionId);
+          if (cancelled) return;
+          setMetricsBySession((prev) => ({ ...prev, [activeSessionId]: m }));
+          if (m.pingMs != null) {
+            setPingHistory((prev) => ({
+              ...prev,
+              [activeSessionId]: [...(prev[activeSessionId] ?? []), m.pingMs!].slice(-30),
+            }));
           }
-          return { ...prev, [activeSessionId]: nextSession };
-        });
-      } catch {
-        // Ignore transient poll errors
+          setNetHistory((prev) => {
+            const prevSession = prev[activeSessionId] ?? {};
+            const nextSession: Record<string, { rx: number; tx: number }[]> = { ...prevSession };
+            for (const nic of m.nics) {
+              nextSession[nic.name] = [
+                ...(prevSession[nic.name] ?? []),
+                { rx: nic.rxBytesPerSec, tx: nic.txBytesPerSec },
+              ].slice(-30);
+            }
+            return { ...prev, [activeSessionId]: nextSession };
+          });
+        } catch {
+          // Ignore transient poll errors
+        }
+      }
+      scheduleNext();
+    };
+
+    const onVisibility = () => {
+      if (!document.hidden && !cancelled) {
+        if (timer) clearTimeout(timer);
+        poll();
       }
     };
+
     poll();
-    const timer = setInterval(poll, 2500);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [activeSessionId, isActiveSessionConnected]);
+  }, [activeSessionId, isActiveSessionConnected, displayItems.showSidebar]);
 
   const establishConnection = useCallback(
     async (sessionId: string, connectionId: string) => {

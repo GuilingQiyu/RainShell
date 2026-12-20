@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw, Skull, Search } from "lucide-react";
 import type { ProcessDetail } from "../types";
 import { api } from "../services/tauriApi";
@@ -13,21 +13,52 @@ export const ProcessTab: React.FC<Props> = ({ sessionId }) => {
   const [procs, setProcs] = useState<ProcessDetail[]>([]);
   const [filter, setFilter] = useState("");
   const [loading, setLoading] = useState(false);
+  const inFlightRef = useRef(false);
 
   const load = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setLoading(true);
     try {
       const list = await api.listProcesses(sessionId);
       setProcs(list);
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   }, [sessionId]);
 
   useEffect(() => {
-    load();
-    const timer = setInterval(load, 4000);
-    return () => clearInterval(timer);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      timer = setTimeout(tick, 4000);
+    };
+
+    const tick = async () => {
+      if (cancelled) return;
+      if (!document.hidden) {
+        await load().catch(() => {});
+      }
+      scheduleNext();
+    };
+
+    const onVisibility = () => {
+      if (!document.hidden && !cancelled) {
+        if (timer) clearTimeout(timer);
+        tick();
+      }
+    };
+
+    tick();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [load]);
 
   const filtered = procs.filter(
