@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import type { NetworkConnectionEntry } from "../types";
 import { api } from "../services/tauriApi";
@@ -7,35 +7,63 @@ interface Props {
   sessionId: string;
 }
 
-/**
- * FIX #3: FinalShell's Network tab stays completely blank on Debian 13/14 because `netstat` is gone.
- * RainShell reads live socket aggregation from `ss -tunapH`.
- */
 export const NetworkTab: React.FC<Props> = ({ sessionId }) => {
   const [rows, setRows] = useState<NetworkConnectionEntry[]>([]);
   const [loading, setLoading] = useState(false);
+  const inFlightRef = useRef(false);
 
   const load = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setLoading(true);
     try {
       const list = await api.listNetworkConnections(sessionId);
       setRows(list);
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   }, [sessionId]);
 
   useEffect(() => {
-    load();
-    const timer = setInterval(load, 4000);
-    return () => clearInterval(timer);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      timer = setTimeout(tick, 4000);
+    };
+
+    const tick = async () => {
+      if (cancelled) return;
+      if (!document.hidden) {
+        await load().catch(() => {});
+      }
+      scheduleNext();
+    };
+
+    const onVisibility = () => {
+      if (!document.hidden && !cancelled) {
+        if (timer) clearTimeout(timer);
+        tick();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    tick();
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [load]);
 
   return (
     <div className="flex h-full flex-col bg-white text-xs dark:bg-slate-900">
       <div className="flex items-center justify-between border-b border-slate-200 px-3 py-2 dark:border-slate-700">
         <span className="font-medium text-slate-600 dark:text-slate-300">
-          实时套接字与端口监听（基于 iproute2 <code className="font-mono">ss -tunapH</code>）
+          实时套接字与端口监听（<code className="font-mono">ss</code> / <code className="font-mono">netstat</code> / <code className="font-mono">/proc/net/tcp</code> 自动适配）
         </span>
         <button
           onClick={load}

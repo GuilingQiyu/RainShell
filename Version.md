@@ -1,5 +1,31 @@
 # RainShell 版本发布记录 (Version History)
 
+## v0.2.2 (2026-12-20)
+
+### 安全加固
+- **SSH 主机密钥 TOFU 校验与 `known_hosts` 集成 (`ssh/known_hosts.rs` + `ssh/session.rs` + `HostKeyVerifyModal.tsx`)**：
+  - 移除原先 `check_server_key` 无条件返回 `Ok(true)` 的实现，改为读取 `~/.ssh/known_hosts` 比对主机公钥 SHA-256 指纹。
+  - 首次连接未知主机时弹出交互式确认框，支持「仅本次信任 / 信任并写入 known_hosts / 拒绝连接」；检测到主机指纹变更时以高危红色警示展示新旧指纹差异，防范中间人攻击（MITM）。
+- **本地凭据保险箱升级、并发安全与解密失败可观测 (`storage.rs` + `App.tsx`)**：
+  - 引入 `enc:v2:` 加密格式，使用 `~/.config/rainshell/.vault.key`（`0600` 权限独立随机 32 字节密钥）混合本机指纹派生 AES-256-GCM 密钥，并向下兼容自动迁移旧版 `enc:v1:` 密文；创建 `.vault.key` 使用进程锁 + 原子 `create_new(true)` 消除并发覆盖竞态，单元测试完全隔离在临时目录中。
+  - `store.json` 改为临时文件原子写入并强制设置 Unix `0600` 权限；解密失败时不再静默清空，改为在界面顶部展示明确的凭据解密告警条。
+- **最小化 Tauri CSP (`tauri.conf.json`)**：
+  - 将 `"csp": null` 收敛为最小可用策略（放行 `'self'`、内联样式、终端壁纸 `data:`/`blob:`/`asset:` 及 `http://ipc.localhost` / `https://ipc.localhost`）。
+- **SFTP 远端命令防注入与非测试 `unwrap()` 清零 (`ssh/sftp.rs` + `monitor/network.rs` + `monitor/traceroute.rs`)**：
+  - 移除 `sftp.rs` 中 `tar` 分支的 `$(dirname ...)` / `$(basename ...)` 嵌套命令替换，改为 Rust 侧拆分父目录与文件名，并为 `tar`/`rm`/`mv`/`chmod`/`mkdir`/`touch` 统一补充 `--` 防止以 `-` 开头或含空格路径导致的选项注入。
+  - 清除全部非测试 Rust 代码中的 `.unwrap()` 调用，统一改为可恢复的错误传播。
+
+### 缺陷修复与体验优化
+- **双向测速支持取消、超时保护与不可压缩流 (`monitor/speedtest.rs` + `SpeedTestModal.tsx`)**：
+  - 新增 `SpeedTestRegistry` 与 `cancel_speed_test` 命令，支持在弹窗点击「停止测速」或关闭窗口时立即中止远端流，并为上传/下载阶段增加 60 秒超时保护。
+  - 下载阶段优先使用 `openssl rand` / `/dev/urandom`、上传阶段使用随机填充块以避免压缩链路导致测速虚高；上传 `eof()` 后等待服务端通道关闭再结算真实链路吞吐。
+- **网络监控 `netstat` / `/proc/net/tcp` 回退解析修复与轮询优化 (`monitor/network.rs` + `NetworkTab.tsx`)**：
+  - 通过显式分段标记区分 `ss`、`netstat` 与 `/proc/net/tcp` 输出格式，修复触发 `netstat` 回退时的列解析错位，移除恒为 `0` 的冗余流量字段，并改为串行防重叠 + 后台自动暂停轮询。
+- **终端内置输出搜索 (`TerminalTab.tsx`)**：
+  - 新增零外部依赖的 `Ctrl+Shift+F` 终端缓冲区搜索栏，支持命中计数、上下跳转（`Enter` / `Shift+Enter`）与自动滚动高亮。
+
+---
+
 ## v0.2.1 (2026-12-20)
 
 ### 性能优化与监控减负

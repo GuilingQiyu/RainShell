@@ -7,6 +7,8 @@ import type {
   AppStateStore,
   ConnectionFolder,
   ConnectionProfile,
+  HostKeyVerifyAction,
+  HostKeyVerifyRequest,
   NetworkConnectionEntry,
   ProcessDetail,
   QuickCommand,
@@ -73,6 +75,8 @@ export const api = {
 
   sshConnect: (sessionId: string, connectionId: string, cols: number, rows: number) =>
     invoke<void>("ssh_connect", { sessionId, connectionId, cols, rows }),
+  respondHostKeyVerify: (requestId: string, action: HostKeyVerifyAction) =>
+    invoke<void>("respond_host_key_verify", { requestId, action }),
   sshDisconnect: (sessionId: string) => invoke<void>("ssh_disconnect", { sessionId }),
   sshWrite: (sessionId: string, data: string) => invoke<void>("ssh_write", { sessionId, data }),
   sshResize: (sessionId: string, cols: number, rows: number) =>
@@ -94,6 +98,8 @@ export const api = {
     invoke<TracerouteReport>("run_traceroute", { targetHost }),
   runSpeedTest: (sessionId: string, sizeMb: number) =>
     invoke<SpeedTestProgress>("run_speed_test", { sessionId, sizeMb }),
+  cancelSpeedTest: (sessionId: string) =>
+    invoke<void>("cancel_speed_test", { sessionId }),
 
   sftpListDir: (sessionId: string, path?: string, resolveSymlink = false) =>
     invoke<SftpListResult>("sftp_list_dir", {
@@ -161,4 +167,6 @@ export const api = {
     listen<TransferEvent>("sftp-transfer-progress", (e) => cb(e.payload)),
   onSpeedTestProgress: (cb: (evt: SpeedTestProgress) => void): Promise<UnlistenFn> =>
     listen<SpeedTestProgress>("speedtest-progress", (e) => cb(e.payload)),
+  onHostKeyVerify: (cb: (req: HostKeyVerifyRequest) => void): Promise<UnlistenFn> =>
+    listen<HostKeyVerifyRequest>("ssh-host-key-verify", (e) => cb(e.payload)),
 };

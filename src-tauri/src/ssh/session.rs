@@ -1,19 +1,33 @@
-use crate::models::{AuthMethod, ConnectionProfile, TunnelRule};
+use crate::models::{AuthMethod, ConnectionProfile, HostKeyVerifyRequest, TunnelRule};
+use crate::ssh::known_hosts::{
+    check_known_hosts_file, default_known_hosts_path, sha256_fingerprint_from_bytes,
+    upsert_known_host, HostKeyCheckResult,
+};
 use anyhow::{anyhow, Context, Result};
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use russh::client::{self, Handle, Msg};
 use russh::{Channel, ChannelMsg, Disconnect};
-use russh_keys::load_secret_key;
+use russh_keys::{load_secret_key, PublicKeyBase64};
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::{mpsc, oneshot, Mutex};
+use uuid::Uuid;
 
-pub struct ClientHandler;
+pub type HostKeyPendingMap = Arc<Mutex<HashMap<String, oneshot::Sender<String>>>>;
+
+pub struct ClientHandler {
+    app: AppHandle,
+    session_id: String,
+    host: String,
+    port: u16,
+    pending_verifications: HostKeyPendingMap,
+}
 
 #[async_trait]
 impl client::Handler for ClientHandler {
@@ -21,10 +35,76 @@ impl client::Handler for ClientHandler {
 
     async fn check_server_key(
         &mut self,
-        _server_public_key: &russh_keys::key::PublicKey,
+        server_public_key: &russh_keys::key::PublicKey,
     ) -> Result<bool, Self::Error> {
-        // Production builds can extend this with ~/.ssh/known_hosts TOFU verification.
-        Ok(true)
+        let key_type = server_public_key.name().to_string();
+        let key_bytes = server_public_key.public_key_bytes();
+        let key_b64 = server_public_key.public_key_base64();
+        let fingerprint = sha256_fingerprint_from_bytes(&key_bytes);
+        let kh_path = default_known_hosts_path();
+
+        let (status, expected_key_type, expected_fingerprint) = match check_known_hosts_file(
+            &kh_path,
+            &self.host,
+            self.port,
+            &key_type,
+            &key_b64,
+        ) {
+            HostKeyCheckResult::Matched => return Ok(true),
+            HostKeyCheckResult::Unknown => ("unknown".to_string(), None, None),
+            HostKeyCheckResult::Mismatch {
+                expected_key_type,
+                expected_fingerprint,
+            } => (
+                "mismatch".to_string(),
+                Some(expected_key_type),
+                Some(expected_fingerprint),
+            ),
+        };
+
+        let request_id = Uuid::new_v4().to_string();
+        let (tx, rx) = oneshot::channel::<String>();
+        self.pending_verifications
+            .lock()
+            .await
+            .insert(request_id.clone(), tx);
+
+        let payload = HostKeyVerifyRequest {
+            request_id: request_id.clone(),
+            session_id: self.session_id.clone(),
+            host: self.host.clone(),
+            port: self.port,
+            key_type: key_type.clone(),
+            fingerprint,
+            status: status.clone(),
+            expected_key_type,
+            expected_fingerprint,
+        };
+        if self.app.emit("ssh-host-key-verify", &payload).is_err() {
+            self.pending_verifications.lock().await.remove(&request_id);
+            return Ok(false);
+        }
+
+        let decision = match tokio::time::timeout(Duration::from_secs(120), rx).await {
+            Ok(Ok(action)) => action,
+            _ => {
+                self.pending_verifications.lock().await.remove(&request_id);
+                "reject".to_string()
+            }
+        };
+
+        match decision.as_str() {
+            "trust_once" => Ok(true),
+            "trust_and_save" => {
+                let _ = upsert_known_host(&kh_path, &self.host, self.port, &key_type, &key_b64, false);
+                Ok(true)
+            }
+            "replace_and_trust" => {
+                let _ = upsert_known_host(&kh_path, &self.host, self.port, &key_type, &key_b64, true);
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
     }
 }
 
@@ -49,6 +129,7 @@ pub struct ActiveSshSession {
 #[derive(Default)]
 pub struct SessionManager {
     pub sessions: Mutex<HashMap<String, Arc<ActiveSshSession>>>,
+    pub pending_host_keys: HostKeyPendingMap,
 }
 
 impl SessionManager {
@@ -67,10 +148,17 @@ impl SessionManager {
             ..Default::default()
         });
 
+        let handler = ClientHandler {
+            app: app.clone(),
+            session_id: session_id.clone(),
+            host: profile.host.clone(),
+            port: profile.port,
+            pending_verifications: self.pending_host_keys.clone(),
+        };
         let addr = format!("{}:{}", profile.host, profile.port);
         let mut handle = if profile.proxy.enabled && !profile.proxy.host.is_empty() {
             let stream = connect_via_proxy(&profile).await?;
-            client::connect_stream(config, stream, ClientHandler)
+            client::connect_stream(config, stream, handler)
                 .await
                 .with_context(|| format!("SSH handshake via proxy to {addr} failed"))?
         } else {
@@ -79,7 +167,7 @@ impl SessionManager {
                 .with_context(|| format!("Failed to connect to {addr}"))?;
             // Disable Nagle's algorithm so small interactive/SFTP packets are sent immediately
             let _ = stream.set_nodelay(true);
-            client::connect_stream(config, stream, ClientHandler)
+            client::connect_stream(config, stream, handler)
                 .await
                 .with_context(|| format!("SSH handshake to {addr} failed"))?
         };
@@ -133,6 +221,13 @@ impl SessionManager {
         });
 
         self.sessions.lock().await.insert(session_id, session);
+        Ok(())
+    }
+
+    pub async fn respond_host_key(&self, request_id: &str, action: String) -> Result<()> {
+        if let Some(tx) = self.pending_host_keys.lock().await.remove(request_id) {
+            let _ = tx.send(action);
+        }
         Ok(())
     }
 

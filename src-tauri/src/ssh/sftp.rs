@@ -808,7 +808,7 @@ pub async fn download_packed(
         "tar -czf - -C / .".to_string()
     } else {
         format!(
-            "tar -czf - -C {} {}",
+            "tar -czf - -C {} -- {}",
             shell_escape(parent_dir),
             shell_escape(&base_name)
         )
@@ -919,24 +919,26 @@ pub async fn remote_file_action(
     }
 
     let cmd = match action {
-        "mkdir" => format!("mkdir -p {}", shell_escape(path)),
-        "touch" => format!("touch {}", shell_escape(path)),
-        "delete" => format!("rm -rf {}", shell_escape(path)),
+        "mkdir" => format!("mkdir -p -- {}", shell_escape(path)),
+        "touch" => format!("touch -- {}", shell_escape(path)),
+        "delete" => format!("rm -rf -- {}", shell_escape(path)),
         "rename" => {
             let target = arg.ok_or_else(|| anyhow!("缺少目标名称"))?;
-            format!("mv {} {}", shell_escape(path), shell_escape(target))
+            format!("mv -- {} {}", shell_escape(path), shell_escape(target))
         }
         "chmod" => {
             let mode = arg.ok_or_else(|| anyhow!("缺少权限值"))?;
-            format!("chmod {} {}", shell_escape(mode), shell_escape(path))
+            format!("chmod {} -- {}", shell_escape(mode), shell_escape(path))
         }
         "tar" => {
+            let (parent_dir, base_name) = split_remote_parent_and_name(path)
+                .ok_or_else(|| anyhow!("无法打包根目录或空路径"))?;
             let archive = format!("{}.tar.gz", path.trim_end_matches('/'));
             format!(
-                "tar -czf {} -C $(dirname {}) $(basename {})",
+                "tar -czf {} -C {} -- {}",
                 shell_escape(&archive),
-                shell_escape(path),
-                shell_escape(path)
+                shell_escape(&parent_dir),
+                shell_escape(&base_name)
             )
         }
         _ => return Err(anyhow!("不支持的文件操作: {action}")),
@@ -950,6 +952,18 @@ fn join_remote_path(dir: &str, name: &str) -> String {
         format!("/{name}")
     } else {
         format!("{}/{}", dir.trim_end_matches('/'), name)
+    }
+}
+
+fn split_remote_parent_and_name(path: &str) -> Option<(String, String)> {
+    let trimmed = path.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return None;
+    }
+    match trimmed.rfind('/') {
+        Some(0) => Some(("/".to_string(), trimmed[1..].to_string())),
+        Some(idx) => Some((trimmed[..idx].to_string(), trimmed[idx + 1..].to_string())),
+        None => Some((".".to_string(), trimmed.to_string())),
     }
 }
 
@@ -1061,5 +1075,18 @@ mod tests {
         assert!(archive.exists());
         assert!(std::fs::metadata(&archive).unwrap().len() > 0);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_split_remote_parent_and_name() {
+        assert_eq!(
+            split_remote_parent_and_name("/var/log/my app/-weird.log"),
+            Some(("/var/log/my app".to_string(), "-weird.log".to_string()))
+        );
+        assert_eq!(
+            split_remote_parent_and_name("/etc/"),
+            Some(("/".to_string(), "etc".to_string()))
+        );
+        assert_eq!(split_remote_parent_and_name("/"), None);
     }
 }

@@ -149,6 +149,7 @@ export interface AppStateStore {
   commandGroups: QuickCommandGroup[];
   quickCommands: QuickCommand[];
   settings?: AppSettings;
+  decryptWarnings?: string[];
 }
 
 export interface TopProcessItem {
@@ -233,8 +234,6 @@ export interface NetworkConnectionEntry {
   remoteIpCount: number;
   connectionCount: number;
   state: string;
-  rxBytesPerSec: number;
-  txBytesPerSec: number;
 }
 
 export interface TracerouteHop {
@@ -344,3 +343,21 @@ export interface WorkspaceTab {
   errorMessage?: string;
   profile?: ConnectionProfile;
 }
+
+export interface HostKeyVerifyRequest {
+  requestId: string;
+  sessionId: string;
+  host: string;
+  port: number;
+  keyType: string;
+  fingerprint: string;
+  status: "unknown" | "mismatch";
+  expectedKeyType?: string | null;
+  expectedFingerprint?: string | null;
+}
+
+export type HostKeyVerifyAction =
+  | "trust_once"
+  | "trust_and_save"
+  | "replace_and_trust"
+  | "reject";

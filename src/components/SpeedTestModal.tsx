@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { X, Gauge, Play } from "lucide-react";
+import { X, Gauge, Play, Square } from "lucide-react";
 import type { SpeedTestProgress } from "../types";
 import { api, formatMbps, formatSpeed } from "../services/tauriApi";
 
@@ -10,9 +10,6 @@ interface Props {
   onClose: () => void;
 }
 
-/**
- * FIX #5: Real bidirectional SSH stream speed test (replaces FinalShell's stuck `下载 - /s`).
- */
 export const SpeedTestModal: React.FC<Props> = ({ open, sessionId, hostLabel, onClose }) => {
   const [sizeMb, setSizeMb] = useState(16);
   const [running, setRunning] = useState(false);
@@ -33,6 +30,18 @@ export const SpeedTestModal: React.FC<Props> = ({ open, sessionId, hostLabel, on
       unlisten?.();
     };
   }, [open, sessionId]);
+
+  const handleCancel = async () => {
+    if (!sessionId || !running) return;
+    await api.cancelSpeedTest(sessionId).catch(() => {});
+  };
+
+  const handleClose = () => {
+    if (running && sessionId) {
+      api.cancelSpeedTest(sessionId).catch(() => {});
+    }
+    onClose();
+  };
 
   if (!open || !sessionId) return null;
 
@@ -58,14 +67,14 @@ export const SpeedTestModal: React.FC<Props> = ({ open, sessionId, hostLabel, on
             <Gauge className="h-4 w-4 text-sky-600" />
             SSH 双向测速 - {hostLabel}
           </span>
-          <button onClick={onClose} className="rounded p-1 hover:bg-slate-200 dark:hover:bg-slate-700">
+          <button onClick={handleClose} className="rounded p-1 hover:bg-slate-200 dark:hover:bg-slate-700">
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="space-y-4 p-4 text-xs">
           <div className="flex items-center justify-between">
-            <span className="text-slate-500">测试数据量（纯内存流，不写磁盘）</span>
+            <span className="text-slate-500">测试数据量（不可压缩内存流，不写磁盘）</span>
             <select
               disabled={running}
               value={sizeMb}
@@ -106,7 +115,16 @@ export const SpeedTestModal: React.FC<Props> = ({ open, sessionId, hostLabel, on
           {error && <div className="text-rose-600">{error}</div>}
           {progress?.message && <div className="text-slate-500">{progress.message}</div>}
 
-          <div className="flex justify-end">
+          <div className="flex justify-end gap-2">
+            {running && (
+              <button
+                onClick={handleCancel}
+                className="inline-flex items-center gap-1.5 rounded border border-rose-300 bg-rose-50 px-3 py-1.5 font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
+              >
+                <Square className="h-3 w-3 fill-current" />
+                停止测速
+              </button>
+            )}
             <button
               disabled={running}
               onClick={startTest}

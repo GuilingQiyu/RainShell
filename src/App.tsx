@@ -8,6 +8,8 @@ import type {
   AppSettings,
   AppStateStore,
   ConnectionProfile,
+  HostKeyVerifyAction,
+  HostKeyVerifyRequest,
   ServerMetrics,
   SystemInfoDetail,
   TransferEvent,
@@ -34,6 +36,7 @@ import { SystemInfoModal } from "./components/SystemInfoModal";
 import { TransferPopover } from "./components/TransferPopover";
 import { SshImportModal } from "./components/SshImportModal";
 import { SettingsModal } from "./components/SettingsModal";
+import { HostKeyVerifyModal } from "./components/HostKeyVerifyModal";
 
 const START_TAB: WorkspaceTab = { id: "start", kind: "start", title: "起始页" };
 const SIDEBAR_MIN = 190;
@@ -82,6 +85,8 @@ export default function App() {
   const [speedTestOpen, setSpeedTestOpen] = useState(false);
   const [sysInfoOpen, setSysInfoOpen] = useState(false);
   const [sysInfo, setSysInfo] = useState<SystemInfoDetail | null>(null);
+  const [hostKeyQueue, setHostKeyQueue] = useState<HostKeyVerifyRequest[]>([]);
+  const [decryptWarnings, setDecryptWarnings] = useState<string[]>([]);
   const [darkMode, setDarkMode] = useState(false);
 
   const [sidebarWidth, setSidebarWidth] = useState<number>(224);
@@ -135,6 +140,9 @@ export default function App() {
     if (!isTauriEnv()) return;
     const data = await api.getAppState();
     setStore(data);
+    if (data.decryptWarnings && data.decryptWarnings.length > 0) {
+      setDecryptWarnings(data.decryptWarnings);
+    }
     if (data.settings) {
       setDarkMode(resolveDarkMode(data.settings.theme));
       if (data.settings.sidebarWidth) {
@@ -263,6 +271,28 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resizingKind, persistSettings]);
+
+  useEffect(() => {
+    if (!isTauriEnv()) return;
+    let unlisten: (() => void) | null = null;
+    api
+      .onHostKeyVerify((req) => {
+        setHostKeyQueue((prev) => [...prev, req]);
+      })
+      .then((fn) => {
+        unlisten = fn;
+      });
+    return () => {
+      unlisten?.();
+    };
+  }, []);
+
+  const handleHostKeyDecision = async (action: HostKeyVerifyAction) => {
+    const current = hostKeyQueue[0];
+    if (!current) return;
+    setHostKeyQueue((prev) => prev.slice(1));
+    await api.respondHostKeyVerify(current.requestId, action).catch(() => {});
+  };
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? START_TAB;
   const activeSessionId = activeTab.sessionId ?? null;
@@ -475,6 +505,20 @@ export default function App() {
         onToggleDarkMode={handleToggleDarkMode}
         onOpenSettings={() => setSettingsOpen(true)}
       />
+
+      {decryptWarnings.length > 0 && (
+        <div className="flex items-center justify-between gap-3 border-b border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-200">
+          <span className="truncate">
+            凭据解密提示：{decryptWarnings.join("；")}（如刚迁移配置或重建密钥，请在连接管理器中重新填写密码并保存）
+          </span>
+          <button
+            onClick={() => setDecryptWarnings([])}
+            className="shrink-0 rounded border border-amber-400/70 px-2 py-0.5 text-[11px] hover:bg-amber-100 dark:border-amber-700 dark:hover:bg-amber-900/60"
+          >
+            知道了
+          </button>
+        </div>
+      )}
 
       {/* Main Split Workspace */}
       <div className="relative flex min-h-0 flex-1">
@@ -770,6 +814,11 @@ export default function App() {
         open={sysInfoOpen}
         info={sysInfo}
         onClose={() => setSysInfoOpen(false)}
+      />
+
+      <HostKeyVerifyModal
+        request={hostKeyQueue[0] ?? null}
+        onDecide={handleHostKeyDecision}
       />
     </div>
   );

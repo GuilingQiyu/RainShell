@@ -119,7 +119,7 @@ async fn try_mtr(host: &str) -> Result<Vec<TracerouteHop>> {
         anyhow::bail!("mtr failed");
     }
     let text = String::from_utf8_lossy(&out.stdout);
-    let re = Regex::new(r"^\s*(\d+)\.\|--\s+(\S+)\s+([0-9.]+)%\s+\d+\s+[0-9.]+\s+([0-9.]+)").unwrap();
+    let re = Regex::new(r"^\s*(\d+)\.\|--\s+(\S+)\s+([0-9.]+)%\s+\d+\s+[0-9.]+\s+([0-9.]+)")?;
     let mut hops = Vec::new();
     for line in text.lines() {
         if let Some(c) = re.captures(line) {
@@ -149,7 +149,7 @@ async fn try_traceroute(host: &str) -> Result<Vec<TracerouteHop>> {
         anyhow::bail!("traceroute failed");
     }
     let text = String::from_utf8_lossy(&out.stdout);
-    let re = Regex::new(r"^\s*(\d+)\s+(\S+)(?:\s+([0-9.]+)\s*ms)?").unwrap();
+    let re = Regex::new(r"^\s*(\d+)\s+(\S+)(?:\s+([0-9.]+)\s*ms)?")?;
     let mut hops = Vec::new();
     for line in text.lines().skip(1) {
         if let Some(c) = re.captures(line) {
@@ -180,7 +180,7 @@ async fn try_tracepath(host: &str) -> Result<Vec<TracerouteHop>> {
         anyhow::bail!("tracepath failed");
     }
     let text = String::from_utf8_lossy(&out.stdout);
-    let re = Regex::new(r"^\s*(\d+):\s+(\S+)\s+([0-9.]+)ms").unwrap();
+    let re = Regex::new(r"^\s*(\d+):\s+(\S+)\s+([0-9.]+)ms")?;
     let mut hops = Vec::new();
     for line in text.lines() {
         if let Some(c) = re.captures(line) {
@@ -218,8 +218,12 @@ async fn try_windows_tracert(host: &str) -> Result<Vec<TracerouteHop>> {
 }
 
 fn parse_tracert_output(text: &str) -> Vec<TracerouteHop> {
-    let hop_re = Regex::new(r"^\s*(\d+)\s+(.+)$").unwrap();
-    let rtt_re = Regex::new(r"([<]?)\s*([0-9]+)\s*ms").unwrap();
+    let (Ok(hop_re), Ok(rtt_re)) = (
+        Regex::new(r"^\s*(\d+)\s+(.+)$"),
+        Regex::new(r"([<]?)\s*([0-9]+)\s*ms"),
+    ) else {
+        return Vec::new();
+    };
     let mut hops = Vec::new();
     for line in text.lines() {
         let Some(c) = hop_re.captures(line) else {

@@ -33,7 +33,7 @@ export const StartPage: React.FC<Props> = ({
               快速连接
             </h2>
             <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[11px] font-medium text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">
-              RainShell v0.2.1
+              RainShell v0.2.2
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -116,7 +116,7 @@ export const StartPage: React.FC<Props> = ({
         )}
 
         <div className="mt-6 flex items-center justify-between border-t border-slate-200 pt-3 text-[11px] text-slate-400 dark:border-slate-800">
-          <span>RainShell 0.2.1 · Tauri 2.0 + Rust (russh)</span>
+          <span>RainShell 0.2.2 · Tauri 2.0 + Rust (russh)</span>
           <button
             onClick={() => api.openExternalUrl("https://www.gnu.org/licenses/agpl-3.0.html")}
             className="inline-flex items-center gap-1 hover:text-sky-600 dark:hover:text-sky-400"

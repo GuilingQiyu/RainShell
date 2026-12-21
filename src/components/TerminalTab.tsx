@@ -3,7 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
-import { Send, History, Radio, RefreshCw } from "lucide-react";
+import { Send, History, Radio, RefreshCw, Search, ChevronUp, ChevronDown, X } from "lucide-react";
 import type { TerminalAppearanceConfig } from "../types";
 import { api, isTauriEnv } from "../services/tauriApi";
 import {
@@ -131,6 +131,64 @@ export const TerminalTab: React.FC<Props> = ({
   const [historyNavIdx, setHistoryNavIdx] = useState(-1);
   const [showHistory, setShowHistory] = useState(false);
   const [broadcastMode, setBroadcastMode] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchMatches, setSearchMatches] = useState<{ row: number; col: number; len: number }[]>([]);
+  const [searchIdx, setSearchIdx] = useState(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const runBufferSearch = useCallback((query: string, jumpToIdx?: number) => {
+    const term = termRef.current;
+    const trimmed = query.trim();
+    if (!term || !trimmed) {
+      setSearchMatches([]);
+      setSearchIdx(0);
+      term?.clearSelection();
+      return;
+    }
+    const needle = trimmed.toLowerCase();
+    const buf = term.buffer.active;
+    const hits: { row: number; col: number; len: number }[] = [];
+    for (let row = 0; row < buf.length; row++) {
+      const line = buf.getLine(row)?.translateToString(true);
+      if (!line) continue;
+      const lower = line.toLowerCase();
+      let from = 0;
+      while (from < lower.length) {
+        const pos = lower.indexOf(needle, from);
+        if (pos === -1) break;
+        hits.push({ row, col: pos, len: trimmed.length });
+        from = pos + Math.max(1, trimmed.length);
+      }
+    }
+    setSearchMatches(hits);
+    if (hits.length > 0) {
+      const idx =
+        jumpToIdx !== undefined
+          ? ((jumpToIdx % hits.length) + hits.length) % hits.length
+          : hits.length - 1;
+      setSearchIdx(idx);
+      const hit = hits[idx];
+      term.scrollToLine(Math.max(0, hit.row - 4));
+      term.select(hit.col, hit.row, hit.len);
+    } else {
+      setSearchIdx(0);
+      term.clearSelection();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!active) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setSearchOpen(true);
+        setTimeout(() => searchInputRef.current?.focus(), 20);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [active]);
 
   const cmdInputRef = useRef<HTMLInputElement>(null);
   const historyContainerRef = useRef<HTMLDivElement>(null);
@@ -448,6 +506,59 @@ export const TerminalTab: React.FC<Props> = ({
               }}
             />
           </>
+        )}
+        {searchOpen && (
+          <div className="absolute right-3 top-2 z-30 flex items-center gap-1 rounded-md border border-slate-600 bg-slate-900/95 px-2 py-1 text-xs text-slate-100 shadow-xl backdrop-blur">
+            <Search className="h-3.5 w-3.5 text-slate-400" />
+            <input
+              ref={searchInputRef}
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                runBufferSearch(e.target.value);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  setSearchOpen(false);
+                  termRef.current?.clearSelection();
+                  termRef.current?.focus();
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  runBufferSearch(searchQuery, e.shiftKey ? searchIdx - 1 : searchIdx + 1);
+                }
+              }}
+              placeholder="搜索终端输出 (Enter/Shift+Enter)..."
+              className="w-52 bg-transparent font-mono text-xs outline-none placeholder:text-slate-500"
+            />
+            <span className="min-w-[44px] text-center font-mono text-[10px] text-slate-400">
+              {searchMatches.length > 0 ? `${searchIdx + 1}/${searchMatches.length}` : "0/0"}
+            </span>
+            <button
+              title="上一个 (Shift+Enter)"
+              onClick={() => runBufferSearch(searchQuery, searchIdx - 1)}
+              className="rounded p-0.5 hover:bg-slate-700"
+            >
+              <ChevronUp className="h-3.5 w-3.5" />
+            </button>
+            <button
+              title="下一个 (Enter)"
+              onClick={() => runBufferSearch(searchQuery, searchIdx + 1)}
+              className="rounded p-0.5 hover:bg-slate-700"
+            >
+              <ChevronDown className="h-3.5 w-3.5" />
+            </button>
+            <button
+              title="关闭 (Esc)"
+              onClick={() => {
+                setSearchOpen(false);
+                termRef.current?.clearSelection();
+                termRef.current?.focus();
+              }}
+              className="rounded p-0.5 hover:bg-slate-700"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
         )}
         <div ref={containerRef} className="relative z-10 h-full w-full p-1" />
       </div>

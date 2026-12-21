@@ -441,7 +441,7 @@ export const MonitorSidebar: React.FC<Props> = ({
           <Scale className="h-3 w-3 text-sky-600" />
           GNU AGPL-3.0+
         </button>
-        <span>v0.2.1</span>
+        <span>v0.2.2</span>
       </div>
     </aside>
   );

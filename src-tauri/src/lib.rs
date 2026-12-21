@@ -11,6 +11,7 @@ use models::{
     TransferEvent,
 };
 use monitor::metrics::MetricsSamplerState;
+use monitor::speedtest::SpeedTestRegistry;
 use parking_lot::Mutex;
 use ssh::session::SessionManager;
 use std::sync::Arc;
@@ -21,6 +22,7 @@ struct AppRuntime {
     store: Mutex<AppStateStore>,
     sessions: Arc<SessionManager>,
     metrics_sampler: Arc<MetricsSamplerState>,
+    speedtests: Arc<SpeedTestRegistry>,
 }
 
 #[tauri::command]
@@ -227,6 +229,19 @@ async fn ssh_connect(
 }
 
 #[tauri::command]
+async fn respond_host_key_verify(
+    runtime: State<'_, AppRuntime>,
+    request_id: String,
+    action: String,
+) -> Result<(), String> {
+    runtime
+        .sessions
+        .respond_host_key(&request_id, action)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn ssh_disconnect(runtime: State<'_, AppRuntime>, session_id: String) -> Result<(), String> {
     runtime.metrics_sampler.remove_session(&session_id).await;
     runtime
@@ -358,9 +373,15 @@ async fn run_speed_test(
     session_id: String,
     size_mb: u32,
 ) -> Result<SpeedTestProgress, String> {
-    monitor::speedtest::run_speed_test(app, &runtime.sessions, &session_id, size_mb)
+    monitor::speedtest::run_speed_test(app, &runtime.sessions, &runtime.speedtests, &session_id, size_mb)
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn cancel_speed_test(runtime: State<'_, AppRuntime>, session_id: String) -> Result<(), String> {
+    runtime.speedtests.cancel(&session_id).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -477,6 +498,7 @@ pub fn run() {
         store: Mutex::new(storage::load_store()),
         sessions: Arc::new(SessionManager::default()),
         metrics_sampler: Arc::new(MetricsSamplerState::default()),
+        speedtests: Arc::new(SpeedTestRegistry::default()),
     };
 
     tauri::Builder::default()
@@ -499,6 +521,7 @@ pub fn run() {
             load_image_data_url,
             update_settings,
             ssh_connect,
+            respond_host_key_verify,
             ssh_disconnect,
             ssh_write,
             ssh_resize,
@@ -510,6 +533,7 @@ pub fn run() {
             list_network_connections,
             run_traceroute,
             run_speed_test,
+            cancel_speed_test,
             sftp_list_dir,
             sftp_upload,
             sftp_download,

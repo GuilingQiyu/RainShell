@@ -340,6 +340,8 @@ pub struct AppStateStore {
     pub command_groups: Vec<QuickCommandGroup>,
     pub quick_commands: Vec<QuickCommand>,
     pub settings: Option<AppSettings>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub decrypt_warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -441,8 +443,6 @@ pub struct NetworkConnectionEntry {
     pub remote_ip_count: u32,
     pub connection_count: u32,
     pub state: String,
-    pub rx_bytes_per_sec: u64,
-    pub tx_bytes_per_sec: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -559,4 +559,18 @@ pub struct SshDirScanReport {
 pub struct RemoteCommandHistory {
     pub commands: Vec<String>,
     pub sources: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostKeyVerifyRequest {
+    pub request_id: String,
+    pub session_id: String,
+    pub host: String,
+    pub port: u16,
+    pub key_type: String,
+    pub fingerprint: String,
+    pub status: String, // "unknown" | "mismatch"
+    pub expected_key_type: Option<String>,
+    pub expected_fingerprint: Option<String>,
 }
