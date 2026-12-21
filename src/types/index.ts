@@ -130,6 +130,7 @@ export interface AppSettings {
   uiColorTheme?: string;
   uiFontFamily?: string;
   uiFontSize?: number;
+  uiScalePct?: number;
   sidebarWidth?: number;
   bottomPanelHeight?: number;
   followTerminalCwd?: boolean;

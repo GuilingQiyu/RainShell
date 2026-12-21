@@ -54,6 +54,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   uiColorTheme: "ocean",
   uiFontFamily: UI_FONT_PRESETS[0].value,
   uiFontSize: 13,
+  uiScalePct: 100,
   sidebarWidth: 224,
   bottomPanelHeight: 250,
   followTerminalCwd: true,
@@ -181,6 +182,16 @@ export default function App() {
     currentSettings.uiFontFamily,
     currentSettings.uiFontSize,
   ]);
+
+  // Apply native WebView GUI zoom scaling (75% - 200%)
+  useEffect(() => {
+    const pct = clamp(currentSettings.uiScalePct ?? 100, 75, 200);
+    if (isTauriEnv()) {
+      api.setUiZoom(pct).catch(() => {});
+    } else {
+      (document.documentElement.style as unknown as { zoom?: string }).zoom = `${pct}%`;
+    }
+  }, [currentSettings.uiScalePct]);
 
   // Load wallpaper image as data URL in memory (never saved inside store.json)
   useEffect(() => {

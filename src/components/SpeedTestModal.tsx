@@ -61,7 +61,7 @@ export const SpeedTestModal: React.FC<Props> = ({ open, sessionId, hostLabel, on
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35">
-      <div className="w-[420px] overflow-hidden rounded-lg border border-slate-300 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+      <div className="max-h-[90vh] w-[420px] max-w-[94vw] overflow-y-auto rounded-lg border border-slate-300 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
         <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-800">
           <span className="flex items-center gap-1.5 text-sm font-semibold">
             <Gauge className="h-4 w-4 text-sky-600" />

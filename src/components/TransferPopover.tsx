@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { FolderOpen, Settings, Trash2, Upload, Download } from "lucide-react";
 import type { TransferEvent } from "../types";
 import { api, formatSpeed } from "../services/tauriApi";
@@ -18,6 +18,8 @@ export const TransferPopover: React.FC<Props> = ({
   onChangeDownloadDir,
   onClearFinished,
 }) => {
+  const [openError, setOpenError] = useState<string | null>(null);
+
   if (!open) return null;
 
   return (
@@ -27,7 +29,14 @@ export const TransferPopover: React.FC<Props> = ({
         <div className="flex items-center gap-1.5">
           <button
             title="打开下载目录"
-            onClick={() => api.openLocalFolder(downloadDir).catch(() => {})}
+            onClick={async () => {
+              setOpenError(null);
+              try {
+                await api.openLocalFolder(downloadDir);
+              } catch (e) {
+                setOpenError(String(e));
+              }
+            }}
             className="rounded p-1 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <FolderOpen className="h-3.5 w-3.5 text-sky-600" />
@@ -55,6 +64,11 @@ export const TransferPopover: React.FC<Props> = ({
       <div className="border-b border-slate-100 bg-slate-50 px-3 py-1 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-800/60">
         下载路径: <span className="font-mono">{downloadDir}</span>
       </div>
+      {openError && (
+        <div className="border-b border-rose-200 bg-rose-50 px-3 py-1 text-[11px] text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
+          {openError}
+        </div>
+      )}
 
       <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
         {transfers.length === 0 ? (

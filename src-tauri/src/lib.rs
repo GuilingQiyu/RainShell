@@ -15,7 +15,8 @@ use monitor::speedtest::SpeedTestRegistry;
 use parking_lot::Mutex;
 use ssh::session::SessionManager;
 use std::sync::Arc;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
 struct AppRuntime {
@@ -190,6 +191,25 @@ fn import_ssh_connections(
 #[tauri::command]
 fn load_image_data_url(path: String) -> Result<String, String> {
     storage::load_image_data_url(&path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_local_folder(app: AppHandle, path: String) -> Result<(), String> {
+    let expanded = storage::expand_tilde(&path);
+    if !expanded.exists() {
+        std::fs::create_dir_all(&expanded)
+            .map_err(|e| format!("无法创建下载目录 {}: {e}", expanded.display()))?;
+    }
+    app.opener()
+        .open_path(expanded.to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| format!("无法打开目录 {}: {e}", expanded.display()))
+}
+
+#[tauri::command]
+fn set_ui_zoom(window: WebviewWindow, scale_pct: u16) -> Result<(), String> {
+    let clamped = scale_pct.clamp(75, 200);
+    let factor = (clamped as f64) / 100.0;
+    window.set_zoom(factor).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -505,6 +525,23 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(runtime)
+        .setup(|app| {
+            let scale_pct = app
+                .state::<AppRuntime>()
+                .store
+                .lock()
+                .settings
+                .as_ref()
+                .map(|s| s.ui_scale_pct)
+                .unwrap_or(100)
+                .clamp(75, 200);
+            if scale_pct != 100 {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.set_zoom((scale_pct as f64) / 100.0);
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_app_state,
             save_connection,
@@ -519,6 +556,8 @@ pub fn run() {
             scan_ssh_dir,
             import_ssh_connections,
             load_image_data_url,
+            open_local_folder,
+            set_ui_zoom,
             update_settings,
             ssh_connect,
             respond_host_key_verify,

@@ -118,7 +118,7 @@ export const ConnectionManagerModal: React.FC<Props> = ({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/30 backdrop-blur-[1px]">
-      <div className="flex h-[540px] w-[760px] flex-col overflow-hidden rounded-lg border border-slate-300 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+      <div className="flex h-[540px] max-h-[92vh] w-[760px] max-w-[95vw] flex-col overflow-hidden rounded-lg border border-slate-300 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
         {/* Title bar */}
         <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-800">
           <span className="text-sm font-semibold">连接管理器</span>
@@ -289,7 +289,7 @@ export const ConnectionManagerModal: React.FC<Props> = ({
       {/* Sub-modal: Edit / New Connection */}
       {editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35">
-          <div className="flex h-[500px] w-[660px] flex-col overflow-hidden rounded-lg border border-slate-300 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+          <div className="flex h-[500px] max-h-[90vh] w-[660px] max-w-[94vw] flex-col overflow-hidden rounded-lg border border-slate-300 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-800">
               <span className="text-sm font-semibold">
                 {editing.id ? `${editing.name} - 编辑` : "新建 SSH 连接"}

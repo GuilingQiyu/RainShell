@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
-import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
   AppSettings,
   AppStateStore,
@@ -155,7 +155,8 @@ export const api = {
     });
     return typeof selected === "string" ? selected : null;
   },
-  openLocalFolder: (path: string) => openPath(path),
+  openLocalFolder: (path: string) => invoke<void>("open_local_folder", { path }),
+  setUiZoom: (scalePct: number) => invoke<void>("set_ui_zoom", { scalePct }),
   openExternalUrl: (url: string) =>
     isTauriEnv() ? openUrl(url) : Promise.resolve(void window.open(url, "_blank", "noopener,noreferrer")),
 

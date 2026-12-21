@@ -130,6 +130,10 @@ fn default_ui_font_size() -> u16 {
     13
 }
 
+fn default_ui_scale_pct() -> u16 {
+    100
+}
+
 fn default_sidebar_width() -> u16 {
     224
 }
@@ -297,6 +301,8 @@ pub struct AppSettings {
     pub ui_font_family: String,
     #[serde(default = "default_ui_font_size")]
     pub ui_font_size: u16,
+    #[serde(default = "default_ui_scale_pct")]
+    pub ui_scale_pct: u16,
     #[serde(default = "default_sidebar_width")]
     pub sidebar_width: u16,
     #[serde(default = "default_bottom_panel_height")]
@@ -322,6 +328,7 @@ impl Default for AppSettings {
             ui_color_theme: default_ui_color_theme(),
             ui_font_family: default_ui_font_family(),
             ui_font_size: default_ui_font_size(),
+            ui_scale_pct: default_ui_scale_pct(),
             sidebar_width: default_sidebar_width(),
             bottom_panel_height: default_bottom_panel_height(),
             follow_terminal_cwd: true,

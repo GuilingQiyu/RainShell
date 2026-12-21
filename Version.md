@@ -1,6 +1,6 @@
 # RainShell 版本发布记录 (Version History)
 
-## v0.2.2 (2026-12-20)
+## v0.2.2 (2026-12-21)
 
 ### 安全加固
 - **SSH 主机密钥 TOFU 校验与 `known_hosts` 集成 (`ssh/known_hosts.rs` + `ssh/session.rs` + `HostKeyVerifyModal.tsx`)**：
@@ -23,6 +23,12 @@
   - 通过显式分段标记区分 `ss`、`netstat` 与 `/proc/net/tcp` 输出格式，修复触发 `netstat` 回退时的列解析错位，移除恒为 `0` 的冗余流量字段，并改为串行防重叠 + 后台自动暂停轮询。
 - **终端内置输出搜索 (`TerminalTab.tsx`)**：
   - 新增零外部依赖的 `Ctrl+Shift+F` 终端缓冲区搜索栏，支持命中计数、上下跳转（`Enter` / `Shift+Enter`）与自动滚动高亮。
+- **新增 GUI 界面全局缩放调节 (`SettingsModal.tsx` + `App.tsx` + `lib.rs`)**：
+  - 支持在「设置 → 外观与主题」中按 `75%–200%`（步进 `5%` 与常用快捷档位）调节全局原生 WebView 缩放比例并自动记忆，启动即生效，同时为各模态弹窗补充自适应视口边界以适配高倍缩放。
+- **修复传输面板「打开下载目录」无效 (`lib.rs` + `TransferPopover.tsx`)**：
+  - 新增后端 `open_local_folder` 命令处理 `~` 路径展开、自动创建缺失下载目录并通过系统文件管理器打开，修复前端受 `opener:default` 默认权限限制导致点击无响应的问题，并增加异常提示。
+- **桌面菜单分类注册 (`tauri.conf.json`)**：
+  - 配置 `"category": "DeveloperTool"`，在 KDE / GNOME 等 Linux 桌面环境（`Categories=Development;`）及 macOS 中自动归入「开发工具」分类。
 
 ---
 
