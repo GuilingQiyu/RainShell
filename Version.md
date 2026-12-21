@@ -1,34 +1,41 @@
 # RainShell 版本发布记录 (Version History)
 
-## v0.2.2 (2026-12-21)
+## v0.3.0 (2026-12-21)
 
-### 安全加固
-- **SSH 主机密钥 TOFU 校验与 `known_hosts` 集成 (`ssh/known_hosts.rs` + `ssh/session.rs` + `HostKeyVerifyModal.tsx`)**：
-  - 移除原先 `check_server_key` 无条件返回 `Ok(true)` 的实现，改为读取 `~/.ssh/known_hosts` 比对主机公钥 SHA-256 指纹。
-  - 首次连接未知主机时弹出交互式确认框，支持「仅本次信任 / 信任并写入 known_hosts / 拒绝连接」；检测到主机指纹变更时以高危红色警示展示新旧指纹差异，防范中间人攻击（MITM）。
-- **本地凭据保险箱升级、并发安全与解密失败可观测 (`storage.rs` + `App.tsx`)**：
-  - 引入 `enc:v2:` 加密格式，使用 `~/.config/rainshell/.vault.key`（`0600` 权限独立随机 32 字节密钥）混合本机指纹派生 AES-256-GCM 密钥，并向下兼容自动迁移旧版 `enc:v1:` 密文；创建 `.vault.key` 使用进程锁 + 原子 `create_new(true)` 消除并发覆盖竞态，单元测试完全隔离在临时目录中。
-  - `store.json` 改为临时文件原子写入并强制设置 Unix `0600` 权限；解密失败时不再静默清空，改为在界面顶部展示明确的凭据解密告警条。
-- **最小化 Tauri CSP (`tauri.conf.json`)**：
-  - 将 `"csp": null` 收敛为最小可用策略（放行 `'self'`、内联样式、终端壁纸 `data:`/`blob:`/`asset:` 及 `http://ipc.localhost` / `https://ipc.localhost`）。
-- **SFTP 远端命令防注入与非测试 `unwrap()` 清零 (`ssh/sftp.rs` + `monitor/network.rs` + `monitor/traceroute.rs`)**：
-  - 移除 `sftp.rs` 中 `tar` 分支的 `$(dirname ...)` / `$(basename ...)` 嵌套命令替换，改为 Rust 侧拆分父目录与文件名，并为 `tar`/`rm`/`mv`/`chmod`/`mkdir`/`touch` 统一补充 `--` 防止以 `-` 开头或含空格路径导致的选项注入。
-  - 清除全部非测试 Rust 代码中的 `.unwrap()` 调用，统一改为可恢复的错误传播。
+### 新增特性与重大升级
+- **标签页分屏、跨标签合并、垂直标签栏与分组标签页 (`components/tabs/` + `components/terminal/`)**：
+  - 支持右键标签页**向右 / 向下分屏**（可新建同主机连接，也可直接从已存主机列表中选择打开）。
+  - 支持将另一个已打开的标签页直接**并入当前活动标签页作为分屏**，也支持将任意分屏**拆分为独立标签页**；基于持久化 xterm 实例注册表 (`terminalRegistry.ts`) 实现零缓冲丢失、零重连切换。
+  - 支持在顶部栏或「设置 → 外观与主题」一键切换**顶部水平标签栏 / 左侧垂直标签栏**（宽度可拖拽记忆）。
+  - 支持**彩色分组标签页**：可新建分组、归入/移出分组、折叠/展开分组及右键解散分组，分组结构自动持久化。
+- **SFTP 左侧树状目录导航与访问历史搜索 (`components/sftp/`)**：
+  - 在底部文件面板左侧新增可拖拽宽度的**树状目录导航**（`SftpDirectoryTree.tsx`），与右侧文件列表/网格共用缓存，进入深层目录时自动展开祖先路径并高亮当前目录。
+  - 地址栏右侧新增带搜索过滤功能的**「历史」**按钮，可快速检索并跳转本会话已访问的远端路径。
+- **设置中心新增「关于」页与在线检查更新 (`updater.rs` + `AboutSettingsTab.tsx`)**：
+  - 新增「关于」标签页，展示 RainShell 简介、技术栈、GNU AGPL-3.0+ 许可与 GitHub 项目地址（支持一键打开与复制）。
+  - 支持一键向 GitHub Releases 检查更新，展示最新版本状态、更新日志预览与下载直链。
+- **GUI 界面全局缩放调节 (`SettingsModal` + `App.tsx` + `lib.rs`)**：
+  - 支持在「设置 → 外观与主题」中按 `75%–200%`（步进 `5%` 与常用快捷档位）调节原生 WebView 缩放比例并自动记忆，启动即生效；同步为各模态弹窗补充自适应视口边界以适配高倍缩放。
+- **路由追踪支持指定出口网卡与按需提权 (`monitor/traceroute.rs` + `TracerouteTab.tsx`)**：
+  - 新增本地网卡枚举与下拉选择（自动标出默认路由与虚拟/TUN 网卡），Linux 自动补充 `/usr/sbin` 与 `/sbin` 寻址路径。
+  - 当绑定网卡或 raw socket 遇到权限限制或全星号超时时，自动弹出提权确认框；授权后通过 `pkexec`（Polkit）/ 免密 `sudo`（Linux）或管理员提示（macOS）执行提权 ICMP 追踪。
+- **终端内容与历史命令搜索增强 (`TerminalSearchBar.tsx` + `TerminalContextMenu.tsx` + `CommandInputBar.tsx` + `QuickCommandsPanel.tsx`)**：
+  - 终端底部命令栏新增显式「搜终端」按钮（同时支持 `Ctrl+Shift+F`），终端输出搜索栏支持**区分大小写 (`Aa`)**、**正则表达式 (`.*`)**、命中计数与上下跳转。
+  - 新增**终端自定义右键菜单**（`TerminalContextMenu.tsx`）：支持复制/粘贴/全选（基于 Rust 端原生剪贴板接口兼容 Linux Wayland/X11、macOS 与 Windows，并联动 `Ctrl+Shift+C/V/F`）、右键直接**搜索终端内容**或**搜索当前选中文本**、快捷向右/向下分屏、拆分为独立标签页、清空滚屏与重置终端；同时修复模块化拆分遗漏 `@xterm/xterm/css/xterm.css` 导致的终端渲染错位。
+  - 服务器历史命令弹窗强化搜索框与清空/匹配计数；快捷命令面板新增实时关键字搜索。
 
-### 缺陷修复与体验优化
-- **双向测速支持取消、超时保护与不可压缩流 (`monitor/speedtest.rs` + `SpeedTestModal.tsx`)**：
-  - 新增 `SpeedTestRegistry` 与 `cancel_speed_test` 命令，支持在弹窗点击「停止测速」或关闭窗口时立即中止远端流，并为上传/下载阶段增加 60 秒超时保护。
-  - 下载阶段优先使用 `openssl rand` / `/dev/urandom`、上传阶段使用随机填充块以避免压缩链路导致测速虚高；上传 `eof()` 后等待服务端通道关闭再结算真实链路吞吐。
-- **网络监控 `netstat` / `/proc/net/tcp` 回退解析修复与轮询优化 (`monitor/network.rs` + `NetworkTab.tsx`)**：
-  - 通过显式分段标记区分 `ss`、`netstat` 与 `/proc/net/tcp` 输出格式，修复触发 `netstat` 回退时的列解析错位，移除恒为 `0` 的冗余流量字段，并改为串行防重叠 + 后台自动暂停轮询。
-- **终端内置输出搜索 (`TerminalTab.tsx`)**：
-  - 新增零外部依赖的 `Ctrl+Shift+F` 终端缓冲区搜索栏，支持命中计数、上下跳转（`Enter` / `Shift+Enter`）与自动滚动高亮。
-- **新增 GUI 界面全局缩放调节 (`SettingsModal.tsx` + `App.tsx` + `lib.rs`)**：
-  - 支持在「设置 → 外观与主题」中按 `75%–200%`（步进 `5%` 与常用快捷档位）调节全局原生 WebView 缩放比例并自动记忆，启动即生效，同时为各模态弹窗补充自适应视口边界以适配高倍缩放。
-- **修复传输面板「打开下载目录」无效 (`lib.rs` + `TransferPopover.tsx`)**：
-  - 新增后端 `open_local_folder` 命令处理 `~` 路径展开、自动创建缺失下载目录并通过系统文件管理器打开，修复前端受 `opener:default` 默认权限限制导致点击无响应的问题，并增加异常提示。
-- **桌面菜单分类注册 (`tauri.conf.json`)**：
-  - 配置 `"category": "DeveloperTool"`，在 KDE / GNOME 等 Linux 桌面环境（`Categories=Development;`）及 macOS 中自动归入「开发工具」分类。
+### 安全加固与问题修复
+- **SSH 主机密钥 TOFU 校验与 `known_hosts` 集成 (`ssh/known_hosts.rs` + `HostKeyVerifyModal.tsx`)**：读取 `~/.ssh/known_hosts` 校验 SHA-256 指纹，首次连接支持信任/写入/拒绝，指纹变更时高亮提示中间人风险。
+- **本地凭据保险箱升级与最小化 CSP (`storage.rs` + `tauri.conf.json`)**：升级 `enc:v2:`（独立 `0600` `.vault.key` + 本机指纹），使用进程锁 + `create_new(true)` 原子创建避免并发竞态，`store.json` 原子写入并强制 `0600`；解密失败顶部可见告警；CSP 收敛为最小可用策略。
+- **SFTP 防注入与非测试 `unwrap()` 清零 (`ssh/sftp/` + `monitor/network.rs` + `monitor/traceroute.rs`)**：移除 `tar` 命令中的嵌套命令替换并统一补齐 `--` 参数结束符。
+- **双向测速取消/超时/随机流 & 网络监控回退修复 (`monitor/speedtest.rs` + `monitor/network.rs`)**：测速支持取消、60s 超时与不可压缩随机流；显式区分 `ss`、`netstat` 与 `/proc/net/tcp` 解析布局并改为串行防重叠轮询。
+- **修复传输面板「打开下载目录」无效 (`lib.rs` + `TransferPopover.tsx`)**：新增后端 `open_local_folder` 命令处理 `~` 展开与自动创建目录，并显示错误提示。
+- **桌面菜单分类注册 (`tauri.conf.json`)**：配置 `"category": "DeveloperTool"`，在 KDE/GNOME（`Categories=Development;`）及 macOS 自动归入「开发工具」。
+
+### 工程化重构
+- **前后端超大单体文件模块化拆分**：
+  - 后端：`models.rs` → `models/{mod,connection,settings,diagnostics}.rs`；`ssh/sftp.rs` → `ssh/sftp/{mod,transfer,archive,path_utils}.rs`；`ssh/import.rs` → `ssh/import/{mod,config_parser,known_hosts_parser}.rs`；`ssh/session.rs` 抽离 `ssh/tunnel_proxy.rs`；`monitor/metrics.rs` → `monitor/metrics/{mod,latency,parsers}.rs`。
+  - 前端：`TerminalTab.tsx` → `components/terminal/*`（含持久化注册表与分屏工作区）；`TitleBar.tsx` → `components/tabs/*`（含右键菜单与垂直标签栏）；`SftpPanel.tsx` → `components/sftp/*`；`SettingsModal.tsx` → `components/settings/*`；`ConnectionManagerModal.tsx` → `components/connection/*`；`App.tsx` 抽离 `hooks/useMetricsPolling.ts` 与 `hooks/usePanelResize.ts`。
 
 ---
 

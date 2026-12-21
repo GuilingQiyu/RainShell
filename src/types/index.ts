@@ -121,6 +121,15 @@ export interface TerminalAppearanceConfig {
 
 export type SftpViewMode = "list" | "grid";
 
+export type TabBarPosition = "top" | "left";
+
+export interface TabGroupItem {
+  id: string;
+  name: string;
+  color: string;
+  collapsed?: boolean;
+}
+
 export interface AppSettings {
   downloadDir: string;
   closeManagerOnConnect: boolean;
@@ -135,6 +144,10 @@ export interface AppSettings {
   bottomPanelHeight?: number;
   followTerminalCwd?: boolean;
   sftpViewMode?: SftpViewMode;
+  sftpShowTree?: boolean;
+  sftpTreeWidth?: number;
+  tabBarPosition?: TabBarPosition;
+  verticalTabWidth?: number;
   displayItems?: DisplayItemsConfig;
   terminalAppearance?: TerminalAppearanceConfig;
 }
@@ -149,6 +162,7 @@ export interface AppStateStore {
   connections: ConnectionProfile[];
   commandGroups: QuickCommandGroup[];
   quickCommands: QuickCommand[];
+  tabGroups?: TabGroupItem[];
   settings?: AppSettings;
   decryptWarnings?: string[];
 }
@@ -246,12 +260,33 @@ export interface TracerouteHop {
   asn: string;
 }
 
+export interface LocalNetworkInterface {
+  name: string;
+  ipv4?: string | null;
+  ipv6?: string | null;
+  isDefault: boolean;
+  isVirtual: boolean;
+}
+
 export interface TracerouteReport {
   targetHost: string;
   resolvedIp: string;
   method: string;
+  interface?: string | null;
+  elevated?: boolean;
+  needsElevation?: boolean;
+  elevationReason?: string | null;
   hops: TracerouteHop[];
   whoisSummary: string;
+}
+
+export interface UpdateCheckReport {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseUrl: string;
+  publishedAt?: string | null;
+  releaseNotes: string;
 }
 
 export interface SpeedTestProgress {
@@ -332,10 +367,36 @@ export type TabKind = "start" | "terminal" | "process" | "network" | "traceroute
 
 export type SessionStatus = "connecting" | "connected" | "disconnected" | "error";
 
+export type SplitDirection = "horizontal" | "vertical";
+
+export type PaneNode =
+  | { type: "leaf"; sessionId: string }
+  | {
+      type: "split";
+      id: string;
+      direction: SplitDirection;
+      ratio: number;
+      first: PaneNode;
+      second: PaneNode;
+    };
+
+export interface TerminalSessionMeta {
+  sessionId: string;
+  connectionId: string;
+  title: string;
+  host: string;
+  status: SessionStatus;
+  errorMessage?: string;
+  profile?: ConnectionProfile;
+}
+
 export interface WorkspaceTab {
   id: string;
   kind: TabKind;
   title: string;
+  groupId?: string | null;
+  paneRoot?: PaneNode;
+  focusedSessionId?: string;
   sessionId?: string;
   connectionId?: string;
   host?: string;

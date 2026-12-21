@@ -10,19 +10,35 @@ import {
   Square,
   Copy,
   Settings,
+  PanelLeft,
+  PanelTop,
+  ChevronRight,
+  ChevronDown,
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { TransferEvent, WorkspaceTab } from "../types";
-import { isTauriEnv } from "../services/tauriApi";
-import { RainShellLogo } from "./RainShellLogo";
+import type {
+  TabBarPosition,
+  TabGroupItem,
+  TransferEvent,
+  WorkspaceTab,
+} from "../../types";
+import { isTauriEnv } from "../../services/tauriApi";
+import { RainShellLogo } from "../RainShellLogo";
+import { countPaneLeaves } from "../terminal/terminalUtils";
 
 interface Props {
   tabs: WorkspaceTab[];
+  tabGroups: TabGroupItem[];
   activeTabId: string;
+  tabBarPosition: TabBarPosition;
   transfers: TransferEvent[];
   darkMode: boolean;
   onSelectTab: (id: string) => void;
   onCloseTab: (tab: WorkspaceTab) => void;
+  onTabContextMenu: (e: React.MouseEvent, tab: WorkspaceTab) => void;
+  onToggleGroupCollapse: (groupId: string) => void;
+  onGroupContextMenu: (e: React.MouseEvent, group: TabGroupItem) => void;
+  onToggleTabBarPosition: () => void;
   onOpenManager: () => void;
   onToggleTransfer: () => void;
   onToggleDarkMode: () => void;
@@ -31,11 +47,17 @@ interface Props {
 
 export const TitleBar: React.FC<Props> = ({
   tabs,
+  tabGroups,
   activeTabId,
+  tabBarPosition,
   transfers,
   darkMode,
   onSelectTab,
   onCloseTab,
+  onTabContextMenu,
+  onToggleGroupCollapse,
+  onGroupContextMenu,
+  onToggleTabBarPosition,
   onOpenManager,
   onToggleTransfer,
   onToggleDarkMode,
@@ -69,9 +91,78 @@ export const TitleBar: React.FC<Props> = ({
     }
   };
 
+  const activeTab = tabs.find((t) => t.id === activeTabId);
+  const activeGroup = activeTab?.groupId
+    ? tabGroups.find((g) => g.id === activeTab.groupId)
+    : undefined;
+
+  const renderTabPill = (tab: WorkspaceTab, idx: number, accentColor?: string) => {
+    const paneCount = tab.paneRoot ? countPaneLeaves(tab.paneRoot) : 1;
+    const isActive = activeTabId === tab.id;
+    return (
+      <div
+        key={tab.id}
+        data-tab-item="true"
+        onClick={() => onSelectTab(tab.id)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          onTabContextMenu(e, tab);
+        }}
+        style={
+          accentColor
+            ? { borderTopColor: accentColor, borderTopWidth: "2px" }
+            : undefined
+        }
+        className={`group flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-t-md border px-2.5 text-xs transition ${
+          isActive
+            ? "border-slate-300 border-b-white bg-white font-medium text-slate-800 dark:border-slate-700 dark:border-b-slate-900 dark:bg-slate-800 dark:text-slate-100"
+            : "border-transparent text-slate-600 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:bg-slate-800/60"
+        }`}
+      >
+        {tab.kind === "terminal" && (
+          <span
+            className={`h-2 w-2 rounded-full ${
+              tab.status === "connected"
+                ? "bg-emerald-500"
+                : tab.status === "connecting"
+                  ? "animate-pulse bg-amber-400"
+                  : tab.status === "error"
+                    ? "bg-rose-500"
+                    : "bg-slate-400"
+            }`}
+          />
+        )}
+        <span className="max-w-[140px] truncate">
+          {idx + 1} {tab.title}
+        </span>
+        {paneCount > 1 && (
+          <span className="rounded bg-sky-100 px-1 py-0 text-[10px] font-medium text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">
+            {paneCount}屏
+          </span>
+        )}
+        {tab.kind !== "start" && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onCloseTab(tab);
+            }}
+            className="rounded p-0.5 opacity-60 hover:bg-slate-200 hover:opacity-100 dark:hover:bg-slate-700"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  // Order horizontal tabs: ungrouped first (start tab stays first), then each group with collapsible pill
+  const ungroupedTabs = tabs.filter(
+    (t) => !t.groupId || !tabGroups.some((g) => g.id === t.groupId)
+  );
+  let displayIndex = 0;
+
   return (
     <>
-      {/* Frameless window resize handles when not maximized */}
       {tauri && !maximized && (
         <>
           <div
@@ -114,7 +205,6 @@ export const TitleBar: React.FC<Props> = ({
         className="flex h-10 shrink-0 select-none items-center justify-between border-b border-slate-200 bg-slate-100/95 pl-2.5 pr-1 dark:border-slate-700 dark:bg-slate-900"
       >
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          {/* macOS traffic-light window controls */}
           {tauri && isMac && (
             <div className="mr-1.5 flex shrink-0 items-center gap-1.5 pl-0.5">
               <button
@@ -140,7 +230,6 @@ export const TitleBar: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Brand Logo + Name */}
           <div className="mr-1 flex shrink-0 items-center gap-1.5 pr-1">
             <RainShellLogo className="h-5 w-5 shadow-sm" />
             <span className="text-xs font-bold tracking-tight text-slate-800 dark:text-slate-100">
@@ -156,61 +245,96 @@ export const TitleBar: React.FC<Props> = ({
             <FolderKanban className="h-3.5 w-3.5" />
           </button>
 
-          {/* Tabs */}
-          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pt-1">
-            {tabs.map((tab, idx) => (
-              <div
-                key={tab.id}
-                data-tab-item="true"
-                onClick={() => onSelectTab(tab.id)}
-                className={`group flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-t-md border px-2.5 text-xs transition ${
-                  activeTabId === tab.id
-                    ? "border-slate-300 border-b-white bg-white font-medium text-slate-800 dark:border-slate-700 dark:border-b-slate-900 dark:bg-slate-800 dark:text-slate-100"
-                    : "border-transparent text-slate-600 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:bg-slate-800/60"
-                }`}
-              >
-                {tab.kind === "terminal" && (
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      tab.status === "connected"
-                        ? "bg-emerald-500"
-                        : tab.status === "connecting"
-                          ? "animate-pulse bg-amber-400"
-                          : tab.status === "error"
-                            ? "bg-rose-500"
-                            : "bg-slate-400"
-                    }`}
-                  />
-                )}
-                <span className="max-w-[140px] truncate">
-                  {idx + 1} {tab.title}
-                </span>
-                {tab.kind !== "start" && (
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onCloseTab(tab);
-                    }}
-                    className="rounded p-0.5 opacity-60 hover:bg-slate-200 hover:opacity-100 dark:hover:bg-slate-700"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                )}
-              </div>
-            ))}
+          {tabBarPosition === "top" ? (
+            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pt-1">
+              {ungroupedTabs.map((tab) => renderTabPill(tab, displayIndex++))}
 
-            <button
-              title="新建连接"
-              onClick={onOpenManager}
-              className="mb-1 shrink-0 rounded p-1 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"
-            >
-              <Plus className="h-3.5 w-3.5" />
-            </button>
-          </div>
+              {tabGroups.map((group) => {
+                const members = tabs.filter((t) => t.groupId === group.id);
+                if (members.length === 0) return null;
+                return (
+                  <div key={group.id} className="flex shrink-0 items-center gap-0.5">
+                    <button
+                      data-tab-item="true"
+                      onClick={() => onToggleGroupCollapse(group.id)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        onGroupContextMenu(e, group);
+                      }}
+                      title={`分组「${group.name}」(${members.length})，点击折叠/展开，右键管理分组`}
+                      style={{
+                        backgroundColor: `${group.color}22`,
+                        borderColor: `${group.color}66`,
+                        color: group.color,
+                      }}
+                      className="mb-0.5 inline-flex h-6 shrink-0 items-center gap-0.5 rounded border px-1.5 text-[11px] font-semibold"
+                    >
+                      {group.collapsed ? (
+                        <ChevronRight className="h-3 w-3" />
+                      ) : (
+                        <ChevronDown className="h-3 w-3" />
+                      )}
+                      <span className="max-w-[90px] truncate">{group.name}</span>
+                      <span className="font-mono text-[10px] opacity-80">
+                        {members.length}
+                      </span>
+                    </button>
+                    {!group.collapsed &&
+                      members.map((tab) =>
+                        renderTabPill(tab, displayIndex++, group.color)
+                      )}
+                  </div>
+                );
+              })}
+
+              <button
+                title="新建连接"
+                onClick={onOpenManager}
+                className="mb-1 shrink-0 rounded p-1 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex min-w-0 flex-1 items-center gap-2 pl-2 text-xs text-slate-500 dark:text-slate-400">
+              {activeGroup && (
+                <span
+                  style={{
+                    backgroundColor: `${activeGroup.color}22`,
+                    color: activeGroup.color,
+                  }}
+                  className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                >
+                  {activeGroup.name}
+                </span>
+              )}
+              <span className="truncate font-medium text-slate-700 dark:text-slate-200">
+                {activeTab?.title ?? "起始页"}
+              </span>
+            </div>
+          )}
         </div>
 
-        {/* Right tools + Custom Window Controls */}
         <div className="flex shrink-0 items-center gap-0.5 pl-2">
+          <button
+            title={
+              tabBarPosition === "top"
+                ? "切换为左侧垂直标签栏"
+                : "切换为顶部水平标签栏"
+            }
+            onClick={onToggleTabBarPosition}
+            className={`rounded p-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 ${
+              tabBarPosition === "left"
+                ? "text-sky-600 dark:text-sky-400"
+                : "text-slate-600 dark:text-slate-300"
+            }`}
+          >
+            {tabBarPosition === "top" ? (
+              <PanelLeft className="h-3.5 w-3.5" />
+            ) : (
+              <PanelTop className="h-3.5 w-3.5" />
+            )}
+          </button>
           <button
             title="传输列表"
             onClick={onToggleTransfer}

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Plus, Play, Radio, Folder, Trash2, X } from "lucide-react";
+import { Plus, Play, Radio, Folder, Trash2, X, Search } from "lucide-react";
 import type { QuickCommand, QuickCommandGroup } from "../types";
 import { useDialog } from "./DialogProvider";
 
@@ -28,6 +28,7 @@ export const QuickCommandsPanel: React.FC<Props> = ({
   const [cmdName, setCmdName] = useState("");
   const [cmdBody, setCmdBody] = useState("");
   const [cmdAutoEnter, setCmdAutoEnter] = useState(true);
+  const [cmdSearch, setCmdSearch] = useState("");
 
   useEffect(() => {
     if (groups.length === 0) {
@@ -37,7 +38,14 @@ export const QuickCommandsPanel: React.FC<Props> = ({
     }
   }, [groups, activeGroupId]);
 
-  const visible = commands.filter((c) => !activeGroupId || c.groupId === activeGroupId);
+  const visible = commands.filter((c) => {
+    if (activeGroupId && c.groupId !== activeGroupId) return false;
+    const q = cmdSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      c.name.toLowerCase().includes(q) || c.command.toLowerCase().includes(q)
+    );
+  });
 
   const handleSaveNewCommand = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -110,8 +118,19 @@ export const QuickCommandsPanel: React.FC<Props> = ({
       </div>
 
       <div className="flex flex-1 flex-col">
-        <div className="flex items-center justify-between border-b border-slate-200 px-3 py-1.5 dark:border-slate-700">
-          <span className="font-medium text-slate-600 dark:text-slate-300">快捷命令列表</span>
+        <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-1.5 dark:border-slate-700">
+          <span className="shrink-0 font-medium text-slate-600 dark:text-slate-300">
+            快捷命令列表
+          </span>
+          <div className="relative flex-1 max-w-xs">
+            <Search className="pointer-events-none absolute left-2 top-1.5 h-3 w-3 text-slate-400" />
+            <input
+              value={cmdSearch}
+              onChange={(e) => setCmdSearch(e.target.value)}
+              placeholder="搜索命令名称或内容..."
+              className="w-full rounded border border-slate-300 bg-slate-50 py-0.5 pl-6 pr-2 text-[11px] outline-none focus:border-sky-500 dark:border-slate-600 dark:bg-slate-800"
+            />
+          </div>
           <button
             onClick={() => setCreatingCmd(true)}
             className="inline-flex items-center gap-1 rounded bg-sky-600 px-2 py-0.5 text-white hover:bg-sky-700"

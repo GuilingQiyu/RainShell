@@ -1,393 +1,11 @@
-use crate::models::{
-    DiskUsageItem, GpuUsageItem, NicThroughput, ServerMetrics, SystemInfoDetail, TopProcessItem,
-};
-use crate::ssh::session::{ActiveSshSession, SessionManager};
-use anyhow::Result;
-use regex::Regex;
+use super::latency::is_private_or_special_ip;
+use super::MetricsSamplerState;
+use crate::models::{DiskUsageItem, GpuUsageItem, NicThroughput, TopProcessItem};
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
-use std::time::{Duration, Instant};
-use tokio::net::TcpStream;
-use tokio::process::Command;
-use tokio::sync::Mutex;
+use std::time::Instant;
 
-#[derive(Default)]
-pub struct MetricsSamplerState {
-    prev_cpu: Mutex<HashMap<String, (u64, u64)>>,
-    prev_net: Mutex<HashMap<String, (Instant, HashMap<String, (u64, u64)>)>>,
-}
-
-impl MetricsSamplerState {
-    pub async fn remove_session(&self, session_id: &str) {
-        self.prev_cpu.lock().await.remove(session_id);
-        self.prev_net.lock().await.remove(session_id);
-    }
-}
-
-/// Measures real end-to-end RTT over the active SSH connection (channel open/close).
-/// Avoids false ~0.5ms readings when local TUN/proxy intercepts raw TCP SYN or Fake-IP DNS.
-async fn measure_ssh_rtt(session: &ActiveSshSession) -> Option<f64> {
-    let start = Instant::now();
-    let res = tokio::time::timeout(Duration::from_secs(3), async {
-        if let Ok(ch) = session.handle.channel_open_session().await {
-            let _ = ch.close().await;
-            true
-        } else {
-            false
-        }
-    })
-    .await;
-    if matches!(res, Ok(true)) {
-        let ms = start.elapsed().as_secs_f64() * 1000.0;
-        Some((ms * 10.0).round() / 10.0)
-    } else {
-        None
-    }
-}
-
-fn is_fake_or_tunnel_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            let o = v4.octets();
-            // RFC 2544 / Mihomo Fake-IP 198.18.0.0/15
-            o[0] == 198 && (o[1] == 18 || o[1] == 19)
-        }
-        IpAddr::V6(v6) => {
-            // Mihomo IPv6 Fake-IP prefix fdfe:dcba:9876::/48
-            let s = v6.segments();
-            s[0] == 0xfdfe && s[1] == 0xdcba && s[2] == 0x9876
-        }
-    }
-}
-
-fn is_private_or_special_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            let o = v4.octets();
-            v4.is_private()
-                || v4.is_loopback()
-                || v4.is_link_local()
-                || v4.is_multicast()
-                || v4.is_unspecified()
-                || (o[0] == 100 && (o[1] & 0b1100_0000) == 64)
-                || (o[0] == 198 && (o[1] == 18 || o[1] == 19))
-        }
-        IpAddr::V6(v6) => {
-            let s = v6.segments();
-            v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_multicast()
-                || (s[0] & 0xfe00) == 0xfc00
-                || (s[0] & 0xffc0) == 0xfe80
-                || (s[0] == 0xfdfe && s[1] == 0xdcba)
-        }
-    }
-}
-
-/// Measures latency accurately under both direct connections, zh_CN locales, and local TUN proxies.
-pub async fn measure_session_latency(session: &ActiveSshSession) -> (Option<f64>, String) {
-    let host = session.profile.host.as_str();
-    let port = session.profile.port;
-
-    if session.profile.proxy.enabled && !session.profile.proxy.host.is_empty() {
-        if let Some(ms) = measure_ssh_rtt(session).await {
-            return (Some(ms), "SSH".into());
-        }
-        return (None, "Timeout".into());
-    }
-
-    let resolved_ips: Vec<IpAddr> = tokio::net::lookup_host((host, port))
-        .await
-        .map(|addrs| addrs.map(|a| a.ip()).collect())
-        .unwrap_or_default();
-
-    if resolved_ips.iter().copied().any(is_fake_or_tunnel_ip) {
-        if let Some(ms) = measure_ssh_rtt(session).await {
-            return (Some(ms), "SSH".into());
-        }
-    }
-
-    let mut ping_cmd = Command::new("ping");
-    crate::platform::configure_tokio_command(&mut ping_cmd);
-    if cfg!(target_os = "windows") {
-        ping_cmd.args(["-n", "1", "-w", "2000", host]);
-    } else if cfg!(target_os = "macos") {
-        // BSD/macOS ping -W expects milliseconds
-        ping_cmd.args(["-c", "1", "-W", "2000", host]);
-    } else {
-        ping_cmd.args(["-c", "1", "-W", "2", host]);
-    }
-
-    let ping_out = tokio::time::timeout(Duration::from_secs(3), ping_cmd.output()).await;
-
-    if let Ok(Ok(output)) = ping_out {
-        if output.status.success() {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            if let Some(rounded) = parse_ping_rtt_ms(&stdout) {
-                let is_public = resolved_ips.iter().any(|ip| !is_private_or_special_ip(*ip));
-                if is_public && rounded < 1.0 {
-                    if let Some(ssh_ms) = measure_ssh_rtt(session).await {
-                        if ssh_ms > 2.0 {
-                            return (Some(ssh_ms), "SSH".into());
-                        }
-                    }
-                }
-                return (Some(rounded), "ICMP".into());
-            }
-        }
-    }
-
-    // Prefer SSH channel RTT over raw TCP handshake so local transparent TUN proxies don't spoof 0.5ms
-    if let Some(ms) = measure_ssh_rtt(session).await {
-        return (Some(ms), "SSH".into());
-    }
-
-    let start = Instant::now();
-    if tokio::time::timeout(Duration::from_secs(3), TcpStream::connect((host, port)))
-        .await
-        .map(|r| r.is_ok())
-        .unwrap_or(false)
-    {
-        let ms = start.elapsed().as_secs_f64() * 1000.0;
-        return (Some((ms * 10.0).round() / 10.0), "TCP".into());
-    }
-
-    (None, "Timeout".into())
-}
-
-fn parse_ping_rtt_ms(stdout: &str) -> Option<f64> {
-    let re = Regex::new(r"(?i)(?:time|时间)?([=<])\s*([0-9.]+)\s*ms").ok()?;
-    for line in stdout.lines() {
-        let lower = line.to_ascii_lowercase();
-        // Skip summary lines if per-packet line matched earlier, or accept standard RTT tokens
-        if let Some(caps) = re.captures(line) {
-            let op = &caps[1];
-            if let Ok(ms) = caps[2].parse::<f64>() {
-                if op == "<" && ms <= 1.0 {
-                    return Some(0.5);
-                }
-                if lower.contains("ttl") || lower.contains("time") || line.contains("ms") {
-                    return Some((ms * 10.0).round() / 10.0);
-                }
-            }
-        }
-    }
-    None
-}
-
-pub struct MetricsProbeOptions {
-    pub include_top_processes: bool,
-    pub include_gpu: bool,
-    pub include_disks: bool,
-}
-
-impl Default for MetricsProbeOptions {
-    fn default() -> Self {
-        Self {
-            include_top_processes: true,
-            include_gpu: true,
-            include_disks: true,
-        }
-    }
-}
-
-pub async fn collect_metrics(
-    manager: &SessionManager,
-    sampler: &MetricsSamplerState,
-    session_id: &str,
-    opts: MetricsProbeOptions,
-) -> Result<ServerMetrics> {
-    let session = manager.get(session_id).await?;
-    let host = session.profile.host.clone();
-
-    if session.profile.advanced.disable_monitor {
-        let (ping_ms, ping_method) = measure_session_latency(&session).await;
-        return Ok(ServerMetrics {
-            host,
-            uptime_text: "监控已禁用".into(),
-            load_avg: [0.0, 0.0, 0.0],
-            cpu_pct: 0.0,
-            mem_used_mb: 0.0,
-            mem_total_mb: 0.0,
-            mem_pct: 0.0,
-            swap_used_mb: 0.0,
-            swap_total_mb: 0.0,
-            swap_pct: 0.0,
-            gpus: vec![],
-            top_processes: vec![],
-            nics: vec![],
-            disks: vec![],
-            ping_ms,
-            ping_method,
-        });
-    }
-
-    let mut probe_script = String::from(
-        r#"SELF_PID=$$
-PARENT_PID=${PPID:-0}
-echo "===UPTIME==="; cat /proc/uptime
-echo "===LOAD==="; cat /proc/loadavg
-echo "===CPU==="; head -n 1 /proc/stat
-echo "===MEM==="; cat /proc/meminfo
-echo "===NET==="; cat /proc/net/dev
-echo "===NET_META==="; ip -o route show default 2>/dev/null; echo "---ADDR---"; ip -o addr show scope global 2>/dev/null
-"#,
-    );
-    if opts.include_disks {
-        probe_script.push_str(
-            "echo \"===DISK===\"; df -B1 -P -x tmpfs -x devtmpfs -x squashfs 2>/dev/null || df -B1 -P\n",
-        );
-    }
-    if opts.include_gpu {
-        probe_script.push_str(
-            "echo \"===GPU===\"; if command -v nvidia-smi >/dev/null 2>&1; then nvidia-smi --query-gpu=index,name,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null | sed 's/^/NV|/'; fi; for g in /sys/class/drm/card[0-9]*/device/gpu_busy_percent; do [ -r \"$g\" ] || continue; d=$(dirname \"$g\"); c=$(basename \"$(dirname \"$d\")\"); u=$(cat \"$g\" 2>/dev/null || echo 0); mu=$(cat \"$d/mem_info_vram_used\" 2>/dev/null || echo 0); mt=$(cat \"$d/mem_info_vram_total\" 2>/dev/null || echo 0); echo \"DRM|$c|$u|$mu|$mt\"; done\n",
-        );
-    }
-    if opts.include_top_processes {
-        probe_script.push_str(
-            "echo \"===TOP===\"; LC_ALL=C ps -eo pid=,rss=,pcpu=,comm= --sort=-pcpu 2>/dev/null | awk -v sp=\"$SELF_PID\" -v pp=\"$PARENT_PID\" '$1 == sp || $1 == pp || $4 == \"ps\" || $4 == \"awk\" { next } count < 15 { print; count++ }'\n",
-        );
-    }
-
-    let (raw_res, (ping_ms, ping_method)) = tokio::join!(
-        manager.exec_command(session_id, &probe_script),
-        measure_session_latency(&session)
-    );
-    let raw = raw_res?;
-    let sections = split_sections(&raw);
-
-    let uptime_secs = sections
-        .get("UPTIME")
-        .and_then(|s| s.split_whitespace().next())
-        .and_then(|v| v.parse::<f64>().ok())
-        .unwrap_or(0.0);
-    let uptime_text = format_uptime(uptime_secs);
-
-    let load_parts: Vec<f64> = sections
-        .get("LOAD")
-        .map(|s| {
-            s.split_whitespace()
-                .take(3)
-                .filter_map(|v| v.parse::<f64>().ok())
-                .collect()
-        })
-        .unwrap_or_default();
-    let load_avg = [
-        *load_parts.first().unwrap_or(&0.0),
-        *load_parts.get(1).unwrap_or(&0.0),
-        *load_parts.get(2).unwrap_or(&0.0),
-    ];
-
-    let cpu_pct = parse_cpu_pct(
-        sampler,
-        session_id,
-        sections.get("CPU").map(String::as_str).unwrap_or(""),
-    )
-    .await;
-
-    let (mem_used_mb, mem_total_mb, mem_pct, swap_used_mb, swap_total_mb, swap_pct) =
-        parse_meminfo(sections.get("MEM").map(String::as_str).unwrap_or(""));
-
-    let mut nics = parse_net_dev(
-        sampler,
-        session_id,
-        sections.get("NET").map(String::as_str).unwrap_or(""),
-    )
-    .await;
-    prioritize_nics(
-        &mut nics,
-        sections.get("NET_META").map(String::as_str).unwrap_or(""),
-    );
-
-    let gpus = parse_gpus(sections.get("GPU").map(String::as_str).unwrap_or(""));
-    let disks = parse_disks(sections.get("DISK").map(String::as_str).unwrap_or(""));
-    let top_processes = parse_top_procs(sections.get("TOP").map(String::as_str).unwrap_or(""));
-
-    Ok(ServerMetrics {
-        host,
-        uptime_text,
-        load_avg,
-        cpu_pct,
-        mem_used_mb,
-        mem_total_mb,
-        mem_pct,
-        swap_used_mb,
-        swap_total_mb,
-        swap_pct,
-        gpus,
-        top_processes,
-        nics,
-        disks,
-        ping_ms,
-        ping_method,
-    })
-}
-
-/// Collects detailed hardware, OS, virtualization, and IP metadata for the remote host.
-pub async fn collect_system_info(
-    manager: &SessionManager,
-    session_id: &str,
-) -> Result<SystemInfoDetail> {
-    let script = r#"
-echo "===HOST==="; hostname
-echo "===OS==="; grep -E '^PRETTY_NAME=' /etc/os-release 2>/dev/null | cut -d= -f2- | tr -d '"'
-echo "===KERNEL==="; uname -r
-echo "===ARCH==="; uname -m
-echo "===CPU_MODEL==="; grep -m1 'model name' /proc/cpuinfo | cut -d: -f2-
-echo "===CPU_CORES==="; nproc 2>/dev/null || grep -c '^processor' /proc/cpuinfo
-echo "===MEM==="; cat /proc/meminfo
-echo "===VIRT==="; systemd-detect-virt 2>/dev/null || echo "unknown"
-echo "===IPS==="; hostname -I 2>/dev/null || ip -o -4 addr show | awk '{print $4}'
-echo "===UPTIME==="; cat /proc/uptime
-"#;
-    let raw = manager.exec_command(session_id, script).await?;
-    let s = split_sections(&raw);
-    let (_, mem_total_mb, _, _, swap_total_mb, _) =
-        parse_meminfo(s.get("MEM").map(String::as_str).unwrap_or(""));
-    let uptime_secs = s
-        .get("UPTIME")
-        .and_then(|v| v.split_whitespace().next())
-        .and_then(|v| v.parse::<f64>().ok())
-        .unwrap_or(0.0);
-
-    Ok(SystemInfoDetail {
-        hostname: s.get("HOST").cloned().unwrap_or_default().trim().to_string(),
-        os_pretty_name: s
-            .get("OS")
-            .cloned()
-            .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| "Linux".into())
-            .trim()
-            .to_string(),
-        kernel: s.get("KERNEL").cloned().unwrap_or_default().trim().to_string(),
-        arch: s.get("ARCH").cloned().unwrap_or_default().trim().to_string(),
-        cpu_model: s
-            .get("CPU_MODEL")
-            .cloned()
-            .unwrap_or_else(|| "Unknown CPU".into())
-            .trim()
-            .to_string(),
-        cpu_cores: s
-            .get("CPU_CORES")
-            .and_then(|v| v.trim().parse::<u32>().ok())
-            .unwrap_or(1),
-        mem_total_mb,
-        swap_total_mb,
-        virtualization: s
-            .get("VIRT")
-            .cloned()
-            .unwrap_or_else(|| "none".into())
-            .trim()
-            .to_string(),
-        ip_addresses: s
-            .get("IPS")
-            .map(|v| v.split_whitespace().map(str::to_string).collect())
-            .unwrap_or_default(),
-        uptime_text: format_uptime(uptime_secs),
-    })
-}
-
-fn split_sections(raw: &str) -> HashMap<String, String> {
+pub(super) fn split_sections(raw: &str) -> HashMap<String, String> {
     let mut map = HashMap::new();
     let mut current = String::new();
     for line in raw.lines() {
@@ -404,7 +22,7 @@ fn split_sections(raw: &str) -> HashMap<String, String> {
     map
 }
 
-fn format_uptime(secs: f64) -> String {
+pub(super) fn format_uptime(secs: f64) -> String {
     let total = secs as u64;
     let days = total / 86400;
     let hours = (total % 86400) / 3600;
@@ -418,7 +36,7 @@ fn format_uptime(secs: f64) -> String {
     }
 }
 
-async fn parse_cpu_pct(sampler: &MetricsSamplerState, session_id: &str, line: &str) -> f64 {
+pub(super) async fn parse_cpu_pct(sampler: &MetricsSamplerState, session_id: &str, line: &str) -> f64 {
     let nums: Vec<u64> = line
         .split_whitespace()
         .skip(1)
@@ -446,7 +64,7 @@ async fn parse_cpu_pct(sampler: &MetricsSamplerState, session_id: &str, line: &s
     (pct * 10.0).round() / 10.0
 }
 
-fn parse_meminfo(raw: &str) -> (f64, f64, f64, f64, f64, f64) {
+pub(super) fn parse_meminfo(raw: &str) -> (f64, f64, f64, f64, f64, f64) {
     let mut vals: HashMap<&str, u64> = HashMap::new();
     for line in raw.lines() {
         let mut parts = line.split_whitespace();
@@ -493,7 +111,7 @@ fn parse_meminfo(raw: &str) -> (f64, f64, f64, f64, f64, f64) {
     )
 }
 
-async fn parse_net_dev(
+pub(super) async fn parse_net_dev(
     sampler: &MetricsSamplerState,
     session_id: &str,
     raw: &str,
@@ -571,7 +189,7 @@ fn is_likely_physical_nic(name: &str) -> bool {
 }
 
 /// Sorts NICs so that public-IP / default-route physical NICs appear first.
-fn prioritize_nics(nics: &mut [NicThroughput], net_meta: &str) {
+pub(super) fn prioritize_nics(nics: &mut [NicThroughput], net_meta: &str) {
     let mut default_ifaces: HashSet<String> = HashSet::new();
     let mut public_ip_ifaces: HashSet<String> = HashSet::new();
     let mut global_ip_ifaces: HashSet<String> = HashSet::new();
@@ -637,7 +255,7 @@ fn prioritize_nics(nics: &mut [NicThroughput], net_meta: &str) {
     nics.sort_by(|a, b| score(b).cmp(&score(a)).then_with(|| a.name.cmp(&b.name)));
 }
 
-fn parse_gpus(raw: &str) -> Vec<GpuUsageItem> {
+pub(super) fn parse_gpus(raw: &str) -> Vec<GpuUsageItem> {
     let mut gpus = Vec::new();
     let mut has_nvidia = false;
 
@@ -704,7 +322,7 @@ fn parse_gpus(raw: &str) -> Vec<GpuUsageItem> {
     gpus
 }
 
-fn parse_disks(raw: &str) -> Vec<DiskUsageItem> {
+pub(super) fn parse_disks(raw: &str) -> Vec<DiskUsageItem> {
     let mut items = Vec::new();
     for line in raw.lines().skip(1) {
         let cols: Vec<&str> = line.split_whitespace().collect();
@@ -731,7 +349,7 @@ fn parse_disks(raw: &str) -> Vec<DiskUsageItem> {
     items
 }
 
-fn parse_top_procs(raw: &str) -> Vec<TopProcessItem> {
+pub(super) fn parse_top_procs(raw: &str) -> Vec<TopProcessItem> {
     raw.lines()
         .filter_map(|line| {
             let cols: Vec<&str> = line.split_whitespace().collect();
@@ -797,26 +415,6 @@ mod tests {
         let meta = "default via 47.100.1.1 dev eth0 proto static\n---ADDR---\n2: eth0 inet 47.100.1.22/24 brd 47.100.1.255 scope global eth0\n3: docker0 inet 172.17.0.1/16 scope global docker0\n";
         prioritize_nics(&mut nics, meta);
         assert_eq!(nics[0].name, "eth0");
-    }
-
-    #[test]
-    fn test_parse_ping_rtt_ms_cross_platform() {
-        assert_eq!(
-            parse_ping_rtt_ms("64 bytes from 1.1.1.1: icmp_seq=1 ttl=56 time=12.34 ms"),
-            Some(12.3)
-        );
-        assert_eq!(
-            parse_ping_rtt_ms("64 bytes from 1.1.1.1: icmp_seq=0 ttl=56 time=8.765 ms"),
-            Some(8.8)
-        );
-        assert_eq!(
-            parse_ping_rtt_ms("Reply from 192.168.1.1: bytes=32 time<1ms TTL=64"),
-            Some(0.5)
-        );
-        assert_eq!(
-            parse_ping_rtt_ms("来自 10.0.0.1 的回复: 字节=32 时间=14ms TTL=64"),
-            Some(14.0)
-        );
     }
 
     #[test]

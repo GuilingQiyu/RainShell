@@ -263,6 +263,7 @@ pub fn decrypt_secret_checked(stored: &str) -> DecryptOutcome {
     }
 }
 
+#[cfg(test)]
 pub fn decrypt_secret(stored: &str) -> String {
     decrypt_secret_checked(stored).value
 }
@@ -374,6 +375,7 @@ fn default_seeded_store() -> AppStateStore {
                 auto_enter: true,
             },
         ],
+        tab_groups: Vec::new(),
         settings: Some(AppSettings {
             download_dir: default_download_dir(),
             ..AppSettings::default()

@@ -3,12 +3,13 @@ mod monitor;
 mod platform;
 mod ssh;
 mod storage;
+mod updater;
 
 use models::{
-    AppSettings, AppStateStore, ConnectionFolder, ConnectionProfile, NetworkConnectionEntry,
-    ProcessDetail, QuickCommand, QuickCommandGroup, RemoteCommandHistory, ServerMetrics,
-    SftpListResult, SpeedTestProgress, SshDirScanReport, SystemInfoDetail, TracerouteReport,
-    TransferEvent,
+    AppSettings, AppStateStore, ConnectionFolder, ConnectionProfile, LocalNetworkInterface,
+    NetworkConnectionEntry, ProcessDetail, QuickCommand, QuickCommandGroup, RemoteCommandHistory,
+    ServerMetrics, SftpListResult, SpeedTestProgress, SshDirScanReport, SystemInfoDetail,
+    TabGroupItem, TracerouteReport, TransferEvent, UpdateCheckReport,
 };
 use monitor::metrics::MetricsSamplerState;
 use monitor::speedtest::SpeedTestRegistry;
@@ -380,8 +381,31 @@ async fn list_network_connections(
 }
 
 #[tauri::command]
-async fn run_traceroute(target_host: String) -> Result<TracerouteReport, String> {
-    monitor::traceroute::run_traceroute(&target_host)
+fn save_tab_groups(runtime: State<'_, AppRuntime>, groups: Vec<TabGroupItem>) -> Result<(), String> {
+    let mut store = runtime.store.lock();
+    store.tab_groups = groups;
+    storage::save_store(&store).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn check_app_update() -> Result<UpdateCheckReport, String> {
+    updater::check_for_updates().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn list_local_interfaces() -> Result<Vec<LocalNetworkInterface>, String> {
+    monitor::traceroute::list_local_interfaces()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn run_traceroute(
+    target_host: String,
+    interface: Option<String>,
+    elevated: Option<bool>,
+) -> Result<TracerouteReport, String> {
+    monitor::traceroute::run_traceroute(&target_host, interface, elevated.unwrap_or(false))
         .await
         .map_err(|e| e.to_string())
 }
@@ -500,6 +524,16 @@ async fn sftp_download_packed(
 }
 
 #[tauri::command]
+async fn read_clipboard_text(app: AppHandle) -> Result<String, String> {
+    platform::read_system_clipboard(&app).await
+}
+
+#[tauri::command]
+async fn write_clipboard_text(app: AppHandle, text: String) -> Result<(), String> {
+    platform::write_system_clipboard(&app, text).await
+}
+
+#[tauri::command]
 async fn sftp_file_action(
     runtime: State<'_, AppRuntime>,
     session_id: String,
@@ -558,7 +592,11 @@ pub fn run() {
             load_image_data_url,
             open_local_folder,
             set_ui_zoom,
+            read_clipboard_text,
+            write_clipboard_text,
             update_settings,
+            save_tab_groups,
+            check_app_update,
             ssh_connect,
             respond_host_key_verify,
             ssh_disconnect,
@@ -570,6 +608,7 @@ pub fn run() {
             list_processes,
             kill_process,
             list_network_connections,
+            list_local_interfaces,
             run_traceroute,
             run_speed_test,
             cancel_speed_test,

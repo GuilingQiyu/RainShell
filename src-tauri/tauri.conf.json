@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "RainShell",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "identifier": "cn.rainshell.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "RainShell 0.2.2",
+        "title": "RainShell 0.3.0",
         "width": 1360,
         "height": 860,
         "minWidth": 1024,

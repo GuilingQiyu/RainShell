@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   RefreshCw,
   ArrowUp,
@@ -6,19 +6,22 @@ import {
   FolderUp,
   Package,
   Download,
-  Folder,
-  FileText,
   FilePlus,
   AlertCircle,
   Plus,
   Link2,
   LayoutList,
   LayoutGrid,
+  FolderTree,
+  Search,
+  X,
 } from "lucide-react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import type { RemoteFileEntry, SftpListResult, SftpViewMode } from "../types";
-import { api, formatBytes, isTauriEnv } from "../services/tauriApi";
-import { useDialog } from "./DialogProvider";
+import type { RemoteFileEntry, SftpListResult, SftpViewMode } from "../../types";
+import { api, isTauriEnv } from "../../services/tauriApi";
+import { useDialog } from "../DialogProvider";
+import { SftpDirectoryTree } from "./SftpDirectoryTree";
+import { SftpFileListView } from "./SftpFileListView";
 
 interface Props {
   sessionId: string;
@@ -30,6 +33,10 @@ interface Props {
   terminalCwdSync?: { path: string; seq: number } | null;
   viewMode?: SftpViewMode;
   onChangeViewMode?: (mode: SftpViewMode) => void;
+  showTree?: boolean;
+  onToggleShowTree?: () => void;
+  treeWidth?: number;
+  onChangeTreeWidth?: (width: number) => void;
 }
 
 function resolveRelativeRemotePath(baseDir: string, target: string, prevDir: string): string {
@@ -46,6 +53,25 @@ function resolveRelativeRemotePath(baseDir: string, target: string, prevDir: str
   return "/" + parts.join("/");
 }
 
+function getAncestorPaths(path: string): string[] {
+  const clean = path.trim();
+  if (!clean.startsWith("/") || clean === "/") return ["/"];
+  const parts = clean.split("/").filter(Boolean);
+  const ancestors: string[] = ["/"];
+  let acc = "";
+  for (let i = 0; i < parts.length - 1; i++) {
+    acc += `/${parts[i]}`;
+    ancestors.push(acc);
+  }
+  return ancestors;
+}
+
+function sortDirsAlpha(entries: RemoteFileEntry[]): RemoteFileEntry[] {
+  return entries
+    .filter((e) => e.isDir)
+    .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+}
+
 export const SftpPanel: React.FC<Props> = ({
   sessionId,
   downloadDir,
@@ -56,6 +82,10 @@ export const SftpPanel: React.FC<Props> = ({
   terminalCwdSync = null,
   viewMode = "list",
   onChangeViewMode,
+  showTree = true,
+  onToggleShowTree,
+  treeWidth = 190,
+  onChangeTreeWidth,
 }) => {
   const { prompt, confirm, confirmWithOption } = useDialog();
   const [cwd, setCwd] = useState<string>("/");
@@ -71,9 +101,80 @@ export const SftpPanel: React.FC<Props> = ({
     entry: RemoteFileEntry;
   } | null>(null);
 
+  // Tree view state
+  const [treeChildrenByPath, setTreeChildrenByPath] = useState<
+    Record<string, RemoteFileEntry[]>
+  >({});
+  const [expandedPaths, setExpandedPaths] = useState<Set<string>>(
+    () => new Set(["/"])
+  );
+  const [loadingTreePaths, setLoadingTreePaths] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [localTreeWidth, setLocalTreeWidth] = useState<number>(treeWidth);
+
+  // Visited path history popover state
+  const [visitedPaths, setVisitedPaths] = useState<string[]>([]);
+  const [pathHistoryOpen, setPathHistoryOpen] = useState(false);
+  const [pathHistoryFilter, setPathHistoryFilter] = useState("");
+  const historyBtnRef = useRef<HTMLDivElement>(null);
+
   const dirCacheRef = useRef<Map<string, SftpListResult>>(new Map());
   const prevCwdRef = useRef<string>("/");
   const lastSyncSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    setLocalTreeWidth(treeWidth);
+  }, [treeWidth]);
+
+  useEffect(() => {
+    if (!pathHistoryOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (
+        historyBtnRef.current &&
+        !historyBtnRef.current.contains(e.target as Node)
+      ) {
+        setPathHistoryOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onMouseDown);
+    return () => window.removeEventListener("mousedown", onMouseDown);
+  }, [pathHistoryOpen]);
+
+  const fetchTreeDirOnly = useCallback(
+    async (targetPath: string) => {
+      const cached = dirCacheRef.current.get(targetPath);
+      if (cached) {
+        setTreeChildrenByPath((prev) => ({
+          ...prev,
+          [cached.cwd]: sortDirsAlpha(cached.entries),
+        }));
+        return;
+      }
+      setLoadingTreePaths((prev) => {
+        const next = new Set(prev);
+        next.add(targetPath);
+        return next;
+      });
+      try {
+        const res = await api.sftpListDir(sessionId, targetPath, false);
+        dirCacheRef.current.set(res.cwd, res);
+        setTreeChildrenByPath((prev) => ({
+          ...prev,
+          [res.cwd]: sortDirsAlpha(res.entries),
+        }));
+      } catch {
+        // Ignore transient tree expand failures
+      } finally {
+        setLoadingTreePaths((prev) => {
+          const next = new Set(prev);
+          next.delete(targetPath);
+          return next;
+        });
+      }
+    },
+    [sessionId]
+  );
 
   const loadDir = useCallback(
     async (
@@ -91,6 +192,10 @@ export const SftpPanel: React.FC<Props> = ({
           setPathInput(cached.cwd);
           setEntries(cached.entries);
           setWarning(cached.warning ?? null);
+          setTreeChildrenByPath((prev) => ({
+            ...prev,
+            [cached.cwd]: sortDirsAlpha(cached.entries),
+          }));
         } else {
           setPathInput(targetPath);
         }
@@ -109,6 +214,13 @@ export const SftpPanel: React.FC<Props> = ({
         setEntries(res.entries);
         setWarning(res.warning ?? null);
         setError(null);
+        setTreeChildrenByPath((prev) => ({
+          ...prev,
+          [res.cwd]: sortDirsAlpha(res.entries),
+        }));
+        setVisitedPaths((prev) =>
+          [res.cwd, ...prev.filter((p) => p !== res.cwd)].slice(0, 40)
+        );
       } catch (e) {
         if (!silentOnError) setError(String(e));
       } finally {
@@ -124,6 +236,29 @@ export const SftpPanel: React.FC<Props> = ({
     }
   }, [connected, loadDir]);
 
+  // Automatically expand ancestor directories in the left tree down to `cwd`
+  useEffect(() => {
+    if (!connected || !showTree || !cwd.startsWith("/")) return;
+    const ancestors = getAncestorPaths(cwd).slice(0, 8);
+    setExpandedPaths((prev) => {
+      const next = new Set(prev);
+      for (const a of ancestors) next.add(a);
+      return next;
+    });
+    let cancelled = false;
+    (async () => {
+      for (const anc of ancestors) {
+        if (cancelled) break;
+        if (!dirCacheRef.current.has(anc)) {
+          await fetchTreeDirOnly(anc);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [connected, showTree, cwd, fetchTreeDirOnly]);
+
   // Follow terminal `cd` changes when enabled
   useEffect(() => {
     if (!connected || !followTerminalCwd || !terminalCwdSync) return;
@@ -138,7 +273,7 @@ export const SftpPanel: React.FC<Props> = ({
     loadDir(resolvedTarget, { resolveSymlink: true, silentOnError: true });
   }, [connected, followTerminalCwd, terminalCwdSync, cwd, loadDir]);
 
-  // Native Tauri Drag-and-Drop upload only when this tab & Files sub-panel are active
+  // Native Tauri Drag-and-Drop upload
   useEffect(() => {
     if (!isTauriEnv() || !active || !connected) return;
     let unlisten: (() => void) | null = null;
@@ -164,6 +299,41 @@ export const SftpPanel: React.FC<Props> = ({
   useEffect(() => {
     setSelectedPath(null);
   }, [cwd]);
+
+  const handleToggleExpand = (path: string) => {
+    setExpandedPaths((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) {
+        next.delete(path);
+      } else {
+        next.add(path);
+        fetchTreeDirOnly(path);
+      }
+      return next;
+    });
+  };
+
+  const startTreeResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = localTreeWidth;
+    let latest = startWidth;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.userSelect = "none";
+
+    const onMove = (ev: MouseEvent) => {
+      latest = Math.min(360, Math.max(120, startWidth + (ev.clientX - startX)));
+      setLocalTreeWidth(latest);
+    };
+    const onUp = () => {
+      document.body.style.userSelect = prevSelect;
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      onChangeTreeWidth?.(Math.round(latest));
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
 
   const goParent = () => {
     if (cwd === "/") return;
@@ -241,22 +411,10 @@ export const SftpPanel: React.FC<Props> = ({
   const runAction = async (action: string, entry: RemoteFileEntry) => {
     setContextMenu(null);
     try {
-      if (action === "download") {
-        await handleDownload(entry, false);
-        return;
-      }
-      if (action === "download_to") {
-        await handleDownload(entry, true);
-        return;
-      }
-      if (action === "download_packed") {
-        await handleDownloadPacked(entry, false);
-        return;
-      }
-      if (action === "download_packed_to") {
-        await handleDownloadPacked(entry, true);
-        return;
-      }
+      if (action === "download") return void (await handleDownload(entry, false));
+      if (action === "download_to") return void (await handleDownload(entry, true));
+      if (action === "download_packed") return void (await handleDownloadPacked(entry, false));
+      if (action === "download_packed_to") return void (await handleDownloadPacked(entry, true));
       if (action === "copy_path") {
         navigator.clipboard.writeText(entry.path);
         return;
@@ -291,7 +449,8 @@ export const SftpPanel: React.FC<Props> = ({
       } else if (action === "tar") {
         await api.sftpFileAction(sessionId, "tar", entry.path);
       }
-      await loadDir(cwd);
+      dirCacheRef.current.delete(cwd);
+      await loadDir(cwd, { bypassCache: true });
     } catch (e) {
       setError(String(e));
     }
@@ -311,6 +470,12 @@ export const SftpPanel: React.FC<Props> = ({
     setContextMenu({ x: e.clientX, y: e.clientY, entry });
   };
 
+  const filteredVisitedPaths = useMemo(() => {
+    const q = pathHistoryFilter.trim().toLowerCase();
+    if (!q) return visitedPaths;
+    return visitedPaths.filter((p) => p.toLowerCase().includes(q));
+  }, [visitedPaths, pathHistoryFilter]);
+
   return (
     <div
       className="flex h-full flex-col bg-white text-xs dark:bg-slate-900"
@@ -318,14 +483,88 @@ export const SftpPanel: React.FC<Props> = ({
     >
       {/* Address & action bar */}
       <div className="flex items-center gap-1.5 border-b border-slate-200 px-2 py-1 dark:border-slate-700">
+        {onToggleShowTree && (
+          <button
+            title={showTree ? "隐藏左侧目录树" : "显示左侧目录树"}
+            onClick={onToggleShowTree}
+            className={`rounded p-1 ${
+              showTree
+                ? "bg-sky-100 text-sky-700 dark:bg-sky-900/50 dark:text-sky-300"
+                : "text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+            }`}
+          >
+            <FolderTree className="h-3.5 w-3.5" />
+          </button>
+        )}
         <input
           value={pathInput}
           onChange={(e) => setPathInput(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") loadDir(pathInput);
           }}
-          className="flex-1 rounded border border-slate-300 px-2 py-0.5 font-mono text-xs dark:border-slate-600 dark:bg-slate-800"
+          className="min-w-0 flex-1 rounded border border-slate-300 px-2 py-0.5 font-mono text-xs dark:border-slate-600 dark:bg-slate-800"
         />
+        {/* Visited path history button & searchable popover */}
+        <div ref={historyBtnRef} className="relative shrink-0">
+          <button
+            onClick={() => {
+              setPathHistoryOpen((v) => !v);
+              setPathHistoryFilter("");
+            }}
+            className={`rounded border px-2 py-0.5 text-xs ${
+              pathHistoryOpen
+                ? "border-sky-500 bg-sky-50 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300"
+                : "border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
+            }`}
+          >
+            历史
+          </button>
+          {pathHistoryOpen && (
+            <div className="absolute right-0 top-7 z-40 flex w-72 flex-col overflow-hidden rounded-lg border border-slate-300 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-800">
+              <div className="border-b border-slate-200 p-1.5 dark:border-slate-700">
+                <div className="relative flex items-center">
+                  <Search className="pointer-events-none absolute left-2 h-3 w-3 text-slate-400" />
+                  <input
+                    autoFocus
+                    value={pathHistoryFilter}
+                    onChange={(e) => setPathHistoryFilter(e.target.value)}
+                    placeholder="搜索已访问路径..."
+                    className="w-full rounded border border-slate-300 bg-slate-50 py-1 pl-6 pr-6 font-mono text-[11px] outline-none focus:border-sky-500 dark:border-slate-600 dark:bg-slate-900"
+                  />
+                  {pathHistoryFilter && (
+                    <button
+                      onClick={() => setPathHistoryFilter("")}
+                      className="absolute right-1.5 rounded p-0.5 text-slate-400 hover:text-slate-600"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="max-h-48 overflow-y-auto p-1">
+                {filteredVisitedPaths.length === 0 ? (
+                  <div className="py-3 text-center text-[11px] text-slate-400">
+                    暂无匹配路径
+                  </div>
+                ) : (
+                  filteredVisitedPaths.map((p) => (
+                    <button
+                      key={p}
+                      title={p}
+                      onClick={() => {
+                        setPathHistoryOpen(false);
+                        loadDir(p);
+                      }}
+                      className="block w-full truncate rounded px-2 py-1 text-left font-mono text-[11px] hover:bg-sky-50 dark:hover:bg-slate-700"
+                    >
+                      {p}
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
         <button
           title="上级目录"
           onClick={goParent}
@@ -403,7 +642,8 @@ export const SftpPanel: React.FC<Props> = ({
             const full = cwd === "/" ? `/${name.trim()}` : `${cwd}/${name.trim()}`;
             try {
               await api.sftpFileAction(sessionId, "mkdir", full);
-              loadDir(cwd);
+              dirCacheRef.current.delete(cwd);
+              loadDir(cwd, { bypassCache: true });
             } catch (e) {
               setError(String(e));
             }
@@ -425,7 +665,8 @@ export const SftpPanel: React.FC<Props> = ({
             const full = cwd === "/" ? `/${name.trim()}` : `${cwd}/${name.trim()}`;
             try {
               await api.sftpFileAction(sessionId, "touch", full);
-              loadDir(cwd);
+              dirCacheRef.current.delete(cwd);
+              loadDir(cwd, { bypassCache: true });
             } catch (e) {
               setError(String(e));
             }
@@ -463,7 +704,6 @@ export const SftpPanel: React.FC<Props> = ({
         </button>
       </div>
 
-      {/* Warning banner if fallback mode active (replaces FinalShell's NPE crash!) */}
       {warning && (
         <div className="flex items-center gap-1.5 border-b border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
           <AlertCircle className="h-3.5 w-3.5 shrink-0" />
@@ -477,121 +717,43 @@ export const SftpPanel: React.FC<Props> = ({
         </div>
       )}
 
-      {/* File List / Grid */}
-      <div
-        className="flex-1 overflow-y-auto"
-        onClick={() => setSelectedPath(null)}
-      >
-        {!connected ? (
-          <div className="flex h-full items-center justify-center text-slate-400">
-            正在等待 SSH 会话就绪...
-          </div>
-        ) : !loading && entries.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-slate-400">
-            当前目录为空
-          </div>
-        ) : viewMode === "grid" ? (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2 p-2.5">
-            {entries.map((entry) => {
-              const isSelected = selectedPath === entry.path;
-              const tooltip = `${entry.name}\n类型: ${entry.isDir ? "文件夹" : "文件"}${
-                entry.isSymlink ? " (符号链接)" : ""
-              }\n大小: ${entry.isDir ? "-" : formatBytes(entry.size)}\n修改时间: ${
-                entry.modifiedAt
-              }\n权限: ${entry.permissions} (${entry.owner}:${entry.group})`;
-              return (
-                <div
-                  key={entry.path}
-                  title={tooltip}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedPath(entry.path);
-                    setContextMenu(null);
-                  }}
-                  onDoubleClick={() => handleEntryOpen(entry)}
-                  onContextMenu={(e) => handleEntryContextMenu(e, entry)}
-                  className={`flex cursor-pointer select-none flex-col items-center gap-1 rounded-lg border p-2 transition ${
-                    isSelected
-                      ? "border-sky-400 bg-sky-50 ring-1 ring-sky-400/50 dark:border-sky-500 dark:bg-sky-900/35"
-                      : "border-transparent hover:border-slate-200 hover:bg-sky-50/70 dark:hover:border-slate-700 dark:hover:bg-slate-800/80"
-                  }`}
-                >
-                  <div className="relative flex h-10 w-10 items-center justify-center">
-                    {entry.isDir ? (
-                      <Folder className="h-8 w-8 text-amber-500" />
-                    ) : (
-                      <FileText className="h-8 w-8 text-slate-400 dark:text-slate-500" />
-                    )}
-                    {entry.isSymlink && (
-                      <span className="absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-white bg-sky-500 text-white dark:border-slate-900">
-                        <Link2 className="h-2 w-2" />
-                      </span>
-                    )}
-                  </div>
-                  <span className="line-clamp-2 w-full break-all text-center text-xs font-medium leading-tight">
-                    {entry.name}
-                  </span>
-                  <span className="font-mono text-[10px] text-slate-400">
-                    {entry.isDir ? "文件夹" : formatBytes(entry.size)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-        <table className="w-full border-collapse text-left text-xs">
-          <thead className="sticky top-0 bg-slate-50 text-slate-500 dark:bg-slate-800">
-            <tr>
-              <th className="px-2.5 py-1 font-medium">文件名</th>
-              <th className="px-2 py-1 text-right font-medium">大小</th>
-              <th className="px-2 py-1 font-medium">类型</th>
-              <th className="px-2 py-1 font-medium">修改时间</th>
-              <th className="px-2 py-1 font-mono font-medium">权限</th>
-              <th className="px-2 py-1 font-medium">用户/组</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {entries.map((entry) => {
-              const isSelected = selectedPath === entry.path;
-              return (
-              <tr
-                key={entry.path}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setSelectedPath(entry.path);
-                  setContextMenu(null);
-                }}
-                onDoubleClick={() => handleEntryOpen(entry)}
-                onContextMenu={(e) => handleEntryContextMenu(e, entry)}
-                className={`cursor-pointer ${
-                  isSelected
-                    ? "bg-sky-100/80 dark:bg-sky-900/35"
-                    : "hover:bg-sky-50 dark:hover:bg-slate-800/80"
-                }`}
-              >
-                <td className="flex items-center gap-1.5 px-2.5 py-1 font-medium">
-                  {entry.isDir ? (
-                    <Folder className="h-3.5 w-3.5 text-amber-500" />
-                  ) : (
-                    <FileText className="h-3.5 w-3.5 text-slate-400" />
-                  )}
-                  <span className="truncate">{entry.name}</span>
-                </td>
-                <td className="px-2 py-1 text-right font-mono text-slate-500">
-                  {entry.isDir ? "-" : formatBytes(entry.size)}
-                </td>
-                <td className="px-2 py-1 text-slate-500">{entry.isDir ? "文件夹" : "文件"}</td>
-                <td className="px-2 py-1 font-mono text-slate-500">{entry.modifiedAt}</td>
-                <td className="px-2 py-1 font-mono text-slate-500">{entry.permissions}</td>
-                <td className="px-2 py-1 text-slate-500">
-                  {entry.owner}:{entry.group}
-                </td>
-              </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      {/* Split body: Left Directory Tree + Right File List/Grid */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {showTree && (
+          <>
+            <div
+              style={{ width: localTreeWidth }}
+              className="h-full shrink-0 border-r border-slate-200 dark:border-slate-700"
+            >
+              <SftpDirectoryTree
+                cwd={cwd}
+                connected={connected}
+                treeChildrenByPath={treeChildrenByPath}
+                expandedPaths={expandedPaths}
+                loadingPaths={loadingTreePaths}
+                onToggleExpand={handleToggleExpand}
+                onSelectDir={(path) => loadDir(path)}
+              />
+            </div>
+            <div
+              onMouseDown={startTreeResize}
+              title="拖拽调整目录树宽度"
+              className="flex w-1.5 shrink-0 cursor-col-resize items-center justify-center bg-slate-100 transition hover:bg-sky-400/60 dark:bg-slate-800"
+            >
+              <span className="h-5 w-0.5 rounded bg-slate-300 dark:bg-slate-600" />
+            </div>
+          </>
         )}
+        <SftpFileListView
+          connected={connected}
+          loading={loading}
+          entries={entries}
+          viewMode={viewMode}
+          selectedPath={selectedPath}
+          onSelectPath={setSelectedPath}
+          onOpenEntry={handleEntryOpen}
+          onContextMenu={handleEntryContextMenu}
+        />
       </div>
 
       {/* Right-click context menu */}

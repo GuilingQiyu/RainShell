@@ -10,8 +10,10 @@ import type {
   ConnectionProfile,
   HostKeyVerifyAction,
   HostKeyVerifyRequest,
-  ServerMetrics,
+  SplitDirection,
   SystemInfoDetail,
+  TabGroupItem,
+  TerminalSessionMeta,
   TransferEvent,
   WorkspaceTab,
 } from "./types";
@@ -22,11 +24,21 @@ import {
   UI_FONT_PRESETS,
 } from "./themes/presets";
 import { StartPage } from "./components/StartPage";
-import { ConnectionManagerModal } from "./components/ConnectionManagerModal";
+import { ConnectionManagerModal } from "./components/connection/ConnectionManagerModal";
 import { MonitorSidebar } from "./components/MonitorSidebar";
-import { TitleBar } from "./components/TitleBar";
-import { TerminalTab } from "./components/TerminalTab";
-import { SftpPanel } from "./components/SftpPanel";
+import { TitleBar } from "./components/tabs/TitleBar";
+import { VerticalTabRail } from "./components/tabs/VerticalTabRail";
+import { TabContextMenu, TAB_GROUP_COLORS } from "./components/tabs/TabContextMenu";
+import { SplitTerminalWorkspace } from "./components/terminal/SplitTerminalWorkspace";
+import {
+  collectPaneSessionIds,
+  findFirstSessionId,
+  removeLeafFromNode,
+  splitPaneNode,
+  updateSplitRatio,
+} from "./components/terminal/terminalUtils";
+import { destroyTerminalController } from "./components/terminal/terminalRegistry";
+import { SftpPanel } from "./components/sftp/SftpPanel";
 import { QuickCommandsPanel } from "./components/QuickCommandsPanel";
 import { ProcessTab } from "./components/ProcessTab";
 import { NetworkTab } from "./components/NetworkTab";
@@ -35,14 +47,21 @@ import { SpeedTestModal } from "./components/SpeedTestModal";
 import { SystemInfoModal } from "./components/SystemInfoModal";
 import { TransferPopover } from "./components/TransferPopover";
 import { SshImportModal } from "./components/SshImportModal";
-import { SettingsModal } from "./components/SettingsModal";
+import { SettingsModal } from "./components/settings/SettingsModal";
 import { HostKeyVerifyModal } from "./components/HostKeyVerifyModal";
+import { useDialog } from "./components/DialogProvider";
+import { useMetricsPolling } from "./hooks/useMetricsPolling";
+import {
+  BOTTOM_MIN,
+  SIDEBAR_MAX,
+  SIDEBAR_MIN,
+  VTAB_MAX,
+  VTAB_MIN,
+  clamp,
+  usePanelResize,
+} from "./hooks/usePanelResize";
 
 const START_TAB: WorkspaceTab = { id: "start", kind: "start", title: "起始页" };
-const SIDEBAR_MIN = 190;
-const SIDEBAR_MAX = 420;
-const BOTTOM_MIN = 140;
-const TERMINAL_MIN = 160;
 
 const DEFAULT_SETTINGS: AppSettings = {
   downloadDir: "~/Downloads/rainshell-downloads",
@@ -59,25 +78,35 @@ const DEFAULT_SETTINGS: AppSettings = {
   bottomPanelHeight: 250,
   followTerminalCwd: true,
   sftpViewMode: "list",
+  sftpShowTree: true,
+  sftpTreeWidth: 190,
+  tabBarPosition: "top",
+  verticalTabWidth: 196,
   displayItems: DEFAULT_DISPLAY_ITEMS,
   terminalAppearance: DEFAULT_TERMINAL_APPEARANCE,
 };
 
-function clamp(val: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, val));
-}
-
 export default function App() {
+  const { prompt, confirm } = useDialog();
   const [store, setStore] = useState<AppStateStore>({
     folders: [],
     connections: [],
     commandGroups: [],
     quickCommands: [],
+    tabGroups: [],
     settings: DEFAULT_SETTINGS,
   });
   const [tabs, setTabs] = useState<WorkspaceTab[]>([START_TAB]);
+  const [tabGroups, setTabGroups] = useState<TabGroupItem[]>([]);
+  const [sessionsById, setSessionsById] = useState<Record<string, TerminalSessionMeta>>({});
   const [activeTabId, setActiveTabId] = useState<string>("start");
   const [bottomTab, setBottomTab] = useState<"files" | "commands">("files");
+
+  const [tabCtxMenu, setTabCtxMenu] = useState<{
+    x: number;
+    y: number;
+    tab: WorkspaceTab;
+  } | null>(null);
 
   const [managerOpen, setManagerOpen] = useState(false);
   const [sshImportOpen, setSshImportOpen] = useState(false);
@@ -89,17 +118,7 @@ export default function App() {
   const [hostKeyQueue, setHostKeyQueue] = useState<HostKeyVerifyRequest[]>([]);
   const [decryptWarnings, setDecryptWarnings] = useState<string[]>([]);
   const [darkMode, setDarkMode] = useState(false);
-
-  const [sidebarWidth, setSidebarWidth] = useState<number>(224);
-  const [bottomHeight, setBottomHeight] = useState<number>(250);
-  const [resizingKind, setResizingKind] = useState<"sidebar" | "bottom" | null>(null);
   const [wallpaperDataUrl, setWallpaperDataUrl] = useState<string | null>(null);
-
-  const [metricsBySession, setMetricsBySession] = useState<Record<string, ServerMetrics>>({});
-  const [pingHistory, setPingHistory] = useState<Record<string, number[]>>({});
-  const [netHistory, setNetHistory] = useState<
-    Record<string, Record<string, { rx: number; tx: number }[]>>
-  >({});
   const [cwdSyncBySession, setCwdSyncBySession] = useState<
     Record<string, { path: string; seq: number }>
   >({});
@@ -130,6 +149,9 @@ export default function App() {
   const terminalAppearance =
     currentSettings.terminalAppearance ?? DEFAULT_TERMINAL_APPEARANCE;
   const followTerminalCwd = currentSettings.followTerminalCwd ?? true;
+  const tabBarPosition = currentSettings.tabBarPosition ?? "top";
+  const sftpShowTree = currentSettings.sftpShowTree ?? true;
+  const sftpTreeWidth = currentSettings.sftpTreeWidth ?? 190;
 
   const resolveDarkMode = useCallback((theme: AppSettings["theme"]) => {
     if (theme === "dark") return true;
@@ -137,10 +159,43 @@ export default function App() {
     return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
   }, []);
 
+  const persistSettings = useCallback(async (next: AppSettings) => {
+    setStore((prev) => ({ ...prev, settings: next }));
+    if (isTauriEnv()) {
+      await api.updateSettings(next);
+    }
+  }, []);
+
+  const persistTabGroups = useCallback((groups: TabGroupItem[]) => {
+    setTabGroups(groups);
+    if (isTauriEnv()) {
+      api.saveTabGroups(groups).catch(() => {});
+    }
+  }, []);
+
+  const {
+    sidebarWidth,
+    setSidebarWidth,
+    bottomHeight,
+    setBottomHeight,
+    verticalTabWidth,
+    setVerticalTabWidth,
+    resizingKind,
+    setResizingKind,
+  } = usePanelResize(
+    splitContainerRef,
+    settingsRef,
+    persistSettings,
+    tabBarPosition === "left" ? 196 : 0
+  );
+
   const reloadStore = useCallback(async () => {
     if (!isTauriEnv()) return;
     const data = await api.getAppState();
     setStore(data);
+    if (data.tabGroups) {
+      setTabGroups(data.tabGroups);
+    }
     if (data.decryptWarnings && data.decryptWarnings.length > 0) {
       setDecryptWarnings(data.decryptWarnings);
     }
@@ -152,21 +207,17 @@ export default function App() {
       if (data.settings.bottomPanelHeight) {
         setBottomHeight(Math.max(BOTTOM_MIN, data.settings.bottomPanelHeight));
       }
+      if (data.settings.verticalTabWidth) {
+        setVerticalTabWidth(clamp(data.settings.verticalTabWidth, VTAB_MIN, VTAB_MAX));
+      }
     }
-  }, [resolveDarkMode]);
-
-  const persistSettings = useCallback(async (next: AppSettings) => {
-    setStore((prev) => ({ ...prev, settings: next }));
-    if (isTauriEnv()) {
-      await api.updateSettings(next);
-    }
-  }, []);
+  }, [resolveDarkMode, setSidebarWidth, setBottomHeight, setVerticalTabWidth]);
 
   useEffect(() => {
     reloadStore();
   }, [reloadStore]);
 
-  // Apply light/dark class + UI color theme + UI font variables
+  // Apply light/dark + UI color theme + fonts
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle("dark", darkMode);
@@ -183,7 +234,7 @@ export default function App() {
     currentSettings.uiFontSize,
   ]);
 
-  // Apply native WebView GUI zoom scaling (75% - 200%)
+  // Apply native WebView GUI zoom (75%-200%)
   useEffect(() => {
     const pct = clamp(currentSettings.uiScalePct ?? 100, 75, 200);
     if (isTauriEnv()) {
@@ -193,7 +244,7 @@ export default function App() {
     }
   }, [currentSettings.uiScalePct]);
 
-  // Load wallpaper image as data URL in memory (never saved inside store.json)
+  // Load wallpaper data URL in memory
   useEffect(() => {
     if (
       terminalAppearance.backgroundMode !== "wallpaper" ||
@@ -217,10 +268,11 @@ export default function App() {
     };
   }, [terminalAppearance.backgroundMode, terminalAppearance.wallpaperPath]);
 
-  // Listen to SFTP transfer progress
+  // SFTP transfer progress & host-key verification listeners
   useEffect(() => {
     if (!isTauriEnv()) return;
-    let unlisten: (() => void) | null = null;
+    let unlistenTransfer: (() => void) | null = null;
+    let unlistenHostKey: (() => void) | null = null;
     api
       .onTransferProgress((evt) => {
         setTransfers((prev) => {
@@ -235,66 +287,16 @@ export default function App() {
         setTransferOpen(true);
       })
       .then((fn) => {
-        unlisten = fn;
+        unlistenTransfer = fn;
       });
-    return () => {
-      unlisten?.();
-    };
-  }, []);
-
-  // Drag handlers for resizable left sidebar & bottom panel
-  useEffect(() => {
-    if (!resizingKind) return;
-    const prevSelect = document.body.style.userSelect;
-    document.body.style.userSelect = "none";
-
-    let latestSidebar = sidebarWidth;
-    let latestBottom = bottomHeight;
-
-    const onMove = (e: MouseEvent) => {
-      if (resizingKind === "sidebar") {
-        latestSidebar = clamp(e.clientX, SIDEBAR_MIN, SIDEBAR_MAX);
-        setSidebarWidth(latestSidebar);
-      } else if (resizingKind === "bottom" && splitContainerRef.current) {
-        const rect = splitContainerRef.current.getBoundingClientRect();
-        const maxBottom = Math.max(BOTTOM_MIN, rect.height - TERMINAL_MIN);
-        latestBottom = clamp(rect.bottom - e.clientY, BOTTOM_MIN, maxBottom);
-        setBottomHeight(latestBottom);
-      }
-    };
-
-    const onUp = () => {
-      setResizingKind(null);
-      const next: AppSettings = {
-        ...settingsRef.current,
-        sidebarWidth: Math.round(latestSidebar),
-        bottomPanelHeight: Math.round(latestBottom),
-      };
-      persistSettings(next).catch(() => {});
-    };
-
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-    return () => {
-      document.body.style.userSelect = prevSelect;
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resizingKind, persistSettings]);
-
-  useEffect(() => {
-    if (!isTauriEnv()) return;
-    let unlisten: (() => void) | null = null;
     api
-      .onHostKeyVerify((req) => {
-        setHostKeyQueue((prev) => [...prev, req]);
-      })
+      .onHostKeyVerify((req) => setHostKeyQueue((prev) => [...prev, req]))
       .then((fn) => {
-        unlisten = fn;
+        unlistenHostKey = fn;
       });
     return () => {
-      unlisten?.();
+      unlistenTransfer?.();
+      unlistenHostKey?.();
     };
   }, []);
 
@@ -306,96 +308,60 @@ export default function App() {
   };
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? START_TAB;
-  const activeSessionId = activeTab.sessionId ?? null;
-  const activeTerminalTab = activeSessionId
-    ? tabs.find((t) => t.kind === "terminal" && t.sessionId === activeSessionId)
-    : undefined;
-  const isActiveSessionConnected = activeTerminalTab?.status === "connected";
+  const activeSessionId =
+    activeTab.kind === "terminal"
+      ? activeTab.focusedSessionId ?? activeTab.sessionId ?? null
+      : activeTab.sessionId ?? null;
+  const activeSessionMeta = activeSessionId ? sessionsById[activeSessionId] : undefined;
+  const isActiveSessionConnected =
+    activeTab.kind === "terminal"
+      ? activeSessionMeta?.status === "connected"
+      : activeTab.status === "connected";
 
-  // Poll server metrics + local Ping RTT sequentially (2.5s after previous poll finishes)
-  // only when the active session is connected, sidebar is visible, and window is not hidden
-  useEffect(() => {
-    if (
-      !activeSessionId ||
-      !isActiveSessionConnected ||
-      !displayItems.showSidebar ||
-      !isTauriEnv()
-    ) {
-      return;
-    }
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    const scheduleNext = () => {
-      if (cancelled) return;
-      timer = setTimeout(poll, 2500);
-    };
-
-    const poll = async () => {
-      if (cancelled) return;
-      if (!document.hidden) {
-        try {
-          const m = await api.getServerMetrics(activeSessionId);
-          if (cancelled) return;
-          setMetricsBySession((prev) => ({ ...prev, [activeSessionId]: m }));
-          if (m.pingMs != null) {
-            setPingHistory((prev) => ({
-              ...prev,
-              [activeSessionId]: [...(prev[activeSessionId] ?? []), m.pingMs!].slice(-30),
-            }));
-          }
-          setNetHistory((prev) => {
-            const prevSession = prev[activeSessionId] ?? {};
-            const nextSession: Record<string, { rx: number; tx: number }[]> = { ...prevSession };
-            for (const nic of m.nics) {
-              nextSession[nic.name] = [
-                ...(prevSession[nic.name] ?? []),
-                { rx: nic.rxBytesPerSec, tx: nic.txBytesPerSec },
-              ].slice(-30);
-            }
-            return { ...prev, [activeSessionId]: nextSession };
-          });
-        } catch {
-          // Ignore transient poll errors
-        }
-      }
-      scheduleNext();
-    };
-
-    const onVisibility = () => {
-      if (!document.hidden && !cancelled) {
-        if (timer) clearTimeout(timer);
-        poll();
-      }
-    };
-
-    poll();
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [activeSessionId, isActiveSessionConnected, displayItems.showSidebar]);
+  const { metricsBySession, pingHistory, netHistory } = useMetricsPolling(
+    activeSessionId,
+    isActiveSessionConnected,
+    displayItems.showSidebar
+  );
 
   const establishConnection = useCallback(
     async (sessionId: string, connectionId: string) => {
       if (!isTauriEnv()) return;
       try {
         await api.sshConnect(sessionId, connectionId, 120, 32);
+        setSessionsById((prev) => ({
+          ...prev,
+          [sessionId]: prev[sessionId]
+            ? { ...prev[sessionId], status: "connected", errorMessage: undefined }
+            : prev[sessionId],
+        }));
         setTabs((prev) =>
-          prev.map((t) =>
-            t.id === sessionId
-              ? { ...t, status: "connected", connected: true, errorMessage: undefined }
-              : t
-          )
+          prev.map((t) => {
+            if (t.kind !== "terminal") return t;
+            const ids = t.paneRoot
+              ? collectPaneSessionIds(t.paneRoot)
+              : t.sessionId
+                ? [t.sessionId]
+                : [];
+            if (ids.includes(sessionId)) {
+              return { ...t, status: "connected", connected: true, errorMessage: undefined };
+            }
+            return t;
+          })
         );
         reloadStore();
       } catch (e) {
+        const msg = String(e);
+        setSessionsById((prev) => ({
+          ...prev,
+          [sessionId]: prev[sessionId]
+            ? { ...prev[sessionId], status: "error", errorMessage: msg }
+            : prev[sessionId],
+        }));
         setTabs((prev) =>
           prev.map((t) =>
-            t.id === sessionId
-              ? { ...t, status: "error", connected: false, errorMessage: String(e) }
+            t.sessionId === sessionId
+              ? { ...t, status: "error", connected: false, errorMessage: msg }
               : t
           )
         );
@@ -404,12 +370,28 @@ export default function App() {
     [reloadStore]
   );
 
+  const createSessionMeta = (
+    sessionId: string,
+    profile: ConnectionProfile
+  ): TerminalSessionMeta => ({
+    sessionId,
+    connectionId: profile.id,
+    title: profile.name || profile.host,
+    host: profile.host,
+    status: "connecting",
+    profile,
+  });
+
   const handleConnect = async (profile: ConnectionProfile) => {
     const sessionId = crypto.randomUUID();
+    const meta = createSessionMeta(sessionId, profile);
+    setSessionsById((prev) => ({ ...prev, [sessionId]: meta }));
     const tab: WorkspaceTab = {
       id: sessionId,
       kind: "terminal",
-      title: profile.name || profile.host,
+      title: meta.title,
+      paneRoot: { type: "leaf", sessionId },
+      focusedSessionId: sessionId,
       sessionId,
       connectionId: profile.id,
       host: profile.host,
@@ -422,21 +404,56 @@ export default function App() {
     await establishConnection(sessionId, profile.id);
   };
 
-  const handleReconnect = async (tab: WorkspaceTab) => {
-    if (!tab.sessionId || !tab.connectionId) return;
+  const handleReconnectSession = useCallback(
+    async (sessionId: string) => {
+      const meta = sessionsById[sessionId];
+      if (!meta) return;
+      setSessionsById((prev) => ({
+        ...prev,
+        [sessionId]: { ...prev[sessionId], status: "connecting", errorMessage: undefined },
+      }));
+      await establishConnection(sessionId, meta.connectionId);
+    },
+    [sessionsById, establishConnection]
+  );
+
+  const handleSessionClosed = useCallback((sessionId: string) => {
+    setSessionsById((prev) =>
+      prev[sessionId]
+        ? { ...prev, [sessionId]: { ...prev[sessionId], status: "disconnected" } }
+        : prev
+    );
     setTabs((prev) =>
       prev.map((t) =>
-        t.id === tab.id
-          ? { ...t, status: "connecting", connected: false, errorMessage: undefined }
+        t.focusedSessionId === sessionId || t.sessionId === sessionId
+          ? { ...t, status: "disconnected", connected: false }
           : t
       )
     );
-    await establishConnection(tab.sessionId, tab.connectionId);
+  }, []);
+
+  const disposeSessions = (ids: string[]) => {
+    for (const sid of ids) {
+      if (isTauriEnv()) {
+        api.sshDisconnect(sid).catch(() => {});
+      }
+      destroyTerminalController(sid);
+    }
+    setSessionsById((prev) => {
+      const next = { ...prev };
+      for (const sid of ids) delete next[sid];
+      return next;
+    });
   };
 
-  const closeTab = async (tab: WorkspaceTab) => {
-    if (tab.kind === "terminal" && tab.sessionId && isTauriEnv()) {
-      await api.sshDisconnect(tab.sessionId).catch(() => {});
+  const closeTab = (tab: WorkspaceTab) => {
+    if (tab.kind === "terminal") {
+      const ids = tab.paneRoot
+        ? collectPaneSessionIds(tab.paneRoot)
+        : tab.sessionId
+          ? [tab.sessionId]
+          : [];
+      disposeSessions(ids);
     }
     setTabs((prev) => {
       const next = prev.filter((t) => t.id !== tab.id);
@@ -447,8 +464,210 @@ export default function App() {
     });
   };
 
+  const closeOtherTabs = (keepTabId: string) => {
+    const toClose = tabs.filter((t) => t.kind !== "start" && t.id !== keepTabId);
+    for (const t of toClose) {
+      if (t.kind === "terminal") {
+        const ids = t.paneRoot
+          ? collectPaneSessionIds(t.paneRoot)
+          : t.sessionId
+            ? [t.sessionId]
+            : [];
+        disposeSessions(ids);
+      }
+    }
+    setTabs((prev) => prev.filter((t) => t.kind === "start" || t.id === keepTabId));
+    setActiveTabId(keepTabId);
+  };
+
+  // --- Split Pane Actions ---
+  const splitWithProfile = async (
+    tabId: string,
+    targetSessionId: string,
+    profile: ConnectionProfile,
+    direction: SplitDirection
+  ) => {
+    const newSessionId = crypto.randomUUID();
+    const meta = createSessionMeta(newSessionId, profile);
+    setSessionsById((prev) => ({ ...prev, [newSessionId]: meta }));
+    setTabs((prev) =>
+      prev.map((t) => {
+        if (t.id !== tabId || t.kind !== "terminal" || !t.paneRoot) return t;
+        const nextRoot = splitPaneNode(t.paneRoot, targetSessionId, newSessionId, direction);
+        return {
+          ...t,
+          paneRoot: nextRoot,
+          focusedSessionId: newSessionId,
+          sessionId: newSessionId,
+          host: profile.host,
+        };
+      })
+    );
+    setActiveTabId(tabId);
+    await establishConnection(newSessionId, profile.id);
+  };
+
+  const handleSplitDuplicate = (tabId: string, direction: SplitDirection) => {
+    const tab = tabs.find((t) => t.id === tabId);
+    if (!tab || tab.kind !== "terminal") return;
+    const targetSid = tab.focusedSessionId ?? tab.sessionId;
+    if (!targetSid) return;
+    const meta = sessionsById[targetSid];
+    if (!meta?.profile) return;
+    splitWithProfile(tabId, targetSid, meta.profile, direction);
+  };
+
+  const handleMergeTabIntoTarget = (
+    sourceTabId: string,
+    targetTabId: string,
+    direction: SplitDirection
+  ) => {
+    if (sourceTabId === targetTabId) return;
+    const sourceTab = tabs.find((t) => t.id === sourceTabId);
+    const targetTab = tabs.find((t) => t.id === targetTabId);
+    if (
+      !sourceTab ||
+      !targetTab ||
+      sourceTab.kind !== "terminal" ||
+      targetTab.kind !== "terminal" ||
+      !sourceTab.paneRoot ||
+      !targetTab.paneRoot
+    ) {
+      return;
+    }
+    const mergedFirstSid = findFirstSessionId(sourceTab.paneRoot);
+    setTabs((prev) =>
+      prev
+        .filter((t) => t.id !== sourceTabId)
+        .map((t) => {
+          if (t.id !== targetTabId || !t.paneRoot) return t;
+          return {
+            ...t,
+            paneRoot: {
+              type: "split",
+              id: crypto.randomUUID(),
+              direction,
+              ratio: 0.5,
+              first: t.paneRoot,
+              second: sourceTab.paneRoot!,
+            },
+            focusedSessionId: mergedFirstSid,
+            sessionId: mergedFirstSid,
+          };
+        })
+    );
+    setActiveTabId(targetTabId);
+  };
+
+  const handleDetachPane = (tabId: string, sessionId: string) => {
+    const meta = sessionsById[sessionId];
+    if (!meta) return;
+    setTabs((prev) => {
+      const updated: WorkspaceTab[] = [];
+      for (const t of prev) {
+        if (t.id !== tabId || !t.paneRoot) {
+          updated.push(t);
+          continue;
+        }
+        const remaining = removeLeafFromNode(t.paneRoot, sessionId);
+        if (!remaining) {
+          updated.push(t);
+          continue;
+        }
+        const nextFocus = findFirstSessionId(remaining);
+        updated.push({
+          ...t,
+          paneRoot: remaining,
+          focusedSessionId: nextFocus,
+          sessionId: nextFocus,
+          host: sessionsById[nextFocus]?.host ?? t.host,
+        });
+      }
+      updated.push({
+        id: sessionId,
+        kind: "terminal",
+        title: meta.title,
+        paneRoot: { type: "leaf", sessionId },
+        focusedSessionId: sessionId,
+        sessionId,
+        connectionId: meta.connectionId,
+        host: meta.host,
+        connected: meta.status === "connected",
+        status: meta.status,
+        profile: meta.profile,
+      });
+      return updated;
+    });
+    setActiveTabId(sessionId);
+  };
+
+  const handleCloseSplitPane = (tabId: string, sessionId: string) => {
+    const tab = tabs.find((t) => t.id === tabId);
+    if (!tab || !tab.paneRoot) return;
+    const remaining = removeLeafFromNode(tab.paneRoot, sessionId);
+    if (!remaining) {
+      closeTab(tab);
+      return;
+    }
+    disposeSessions([sessionId]);
+    const nextFocus = findFirstSessionId(remaining);
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === tabId
+          ? {
+              ...t,
+              paneRoot: remaining,
+              focusedSessionId: nextFocus,
+              sessionId: nextFocus,
+              host: sessionsById[nextFocus]?.host ?? t.host,
+            }
+          : t
+      )
+    );
+  };
+
+  // --- Tab Group Actions ---
+  const createTabGroup = async (assignTabId?: string) => {
+    const name = await prompt({
+      title: "新建标签分组",
+      label: "请输入分组名称：",
+      placeholder: "如 生产环境 / 开发集群",
+    });
+    if (!name?.trim()) return;
+    const color = TAB_GROUP_COLORS[tabGroups.length % TAB_GROUP_COLORS.length];
+    const group: TabGroupItem = {
+      id: crypto.randomUUID(),
+      name: name.trim(),
+      color,
+      collapsed: false,
+    };
+    persistTabGroups([...tabGroups, group]);
+    if (assignTabId) {
+      setTabs((prev) =>
+        prev.map((t) => (t.id === assignTabId ? { ...t, groupId: group.id } : t))
+      );
+    }
+  };
+
+  const handleGroupContextMenu = async (e: React.MouseEvent, group: TabGroupItem) => {
+    e.preventDefault();
+    const ok = await confirm({
+      title: `管理分组「${group.name}」`,
+      message: "点击确定解散此分组（组内标签页会保留并转为未分组）；取消则保持不变。",
+      confirmText: "解散分组",
+      danger: true,
+    });
+    if (!ok) return;
+    persistTabGroups(tabGroups.filter((g) => g.id !== group.id));
+    setTabs((prev) =>
+      prev.map((t) => (t.groupId === group.id ? { ...t, groupId: null } : t))
+    );
+  };
+
   const openDiagnosticTab = (kind: "process" | "network" | "traceroute") => {
-    if (!activeSessionId || !activeTab.host) return;
+    if (!activeSessionId) return;
+    const host = activeSessionMeta?.host ?? activeTab.host;
+    if (!host) return;
     const prefix = kind === "process" ? "进程" : kind === "network" ? "网络" : "路由";
     const id = `${kind}-${activeSessionId}`;
     if (!tabs.some((t) => t.id === id)) {
@@ -457,9 +676,9 @@ export default function App() {
         {
           id,
           kind,
-          title: `${prefix}-${activeTab.host}`,
+          title: `${prefix}-${host}`,
           sessionId: activeSessionId,
-          host: activeTab.host,
+          host,
         },
       ]);
     }
@@ -467,10 +686,8 @@ export default function App() {
   };
 
   const broadcastToAllTerminals = (cmd: string) => {
-    for (const t of tabs) {
-      if (t.kind === "terminal" && t.sessionId) {
-        api.sshWrite(t.sessionId, cmd).catch(() => {});
-      }
+    for (const sid of Object.keys(sessionsById)) {
+      api.sshWrite(sid, cmd).catch(() => {});
     }
   };
 
@@ -484,33 +701,39 @@ export default function App() {
   const handleToggleDarkMode = () => {
     const nextDark = !darkMode;
     setDarkMode(nextDark);
-    const nextSettings: AppSettings = {
-      ...currentSettings,
-      theme: nextDark ? "dark" : "light",
-    };
-    persistSettings(nextSettings).catch(() => {});
+    persistSettings({ ...currentSettings, theme: nextDark ? "dark" : "light" }).catch(() => {});
+  };
+
+  const handleToggleTabBarPosition = () => {
+    const nextPos = tabBarPosition === "top" ? "left" : "top";
+    persistSettings({ ...currentSettings, tabBarPosition: nextPos }).catch(() => {});
   };
 
   const handleToggleFollowCwd = () => {
-    const nextSettings: AppSettings = {
-      ...currentSettings,
-      followTerminalCwd: !followTerminalCwd,
-    };
-    persistSettings(nextSettings).catch(() => {});
+    persistSettings({ ...currentSettings, followTerminalCwd: !followTerminalCwd }).catch(() => {});
   };
 
   const downloadDir = currentSettings.downloadDir || "~/Downloads/rainshell-downloads";
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100">
-      {/* Custom Frameless Title Bar */}
       <TitleBar
         tabs={tabs}
+        tabGroups={tabGroups}
         activeTabId={activeTabId}
+        tabBarPosition={tabBarPosition}
         transfers={transfers}
         darkMode={darkMode}
         onSelectTab={setActiveTabId}
         onCloseTab={closeTab}
+        onTabContextMenu={(e, tab) => setTabCtxMenu({ x: e.clientX, y: e.clientY, tab })}
+        onToggleGroupCollapse={(gid) =>
+          persistTabGroups(
+            tabGroups.map((g) => (g.id === gid ? { ...g, collapsed: !g.collapsed } : g))
+          )
+        }
+        onGroupContextMenu={handleGroupContextMenu}
+        onToggleTabBarPosition={handleToggleTabBarPosition}
         onOpenManager={() => setManagerOpen(true)}
         onToggleTransfer={() => setTransferOpen((v) => !v)}
         onToggleDarkMode={handleToggleDarkMode}
@@ -531,8 +754,42 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Split Workspace */}
+      {/* Main Workspace */}
       <div className="relative flex min-h-0 flex-1">
+        {tabBarPosition === "left" && (
+          <>
+            <div style={{ width: verticalTabWidth }} className="h-full shrink-0">
+              <VerticalTabRail
+                tabs={tabs}
+                tabGroups={tabGroups}
+                activeTabId={activeTabId}
+                onSelectTab={setActiveTabId}
+                onCloseTab={closeTab}
+                onTabContextMenu={(e, tab) => setTabCtxMenu({ x: e.clientX, y: e.clientY, tab })}
+                onToggleGroupCollapse={(gid) =>
+                  persistTabGroups(
+                    tabGroups.map((g) => (g.id === gid ? { ...g, collapsed: !g.collapsed } : g))
+                  )
+                }
+                onGroupContextMenu={handleGroupContextMenu}
+                onCreateGroup={() => createTabGroup()}
+                onOpenManager={() => setManagerOpen(true)}
+                onSwitchToTopTabs={handleToggleTabBarPosition}
+              />
+            </div>
+            <div
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setResizingKind("vtab");
+              }}
+              title="拖拽调整垂直标签栏宽度"
+              className={`w-1 shrink-0 cursor-col-resize transition ${
+                resizingKind === "vtab" ? "bg-sky-500" : "bg-transparent hover:bg-sky-400/70"
+              }`}
+            />
+          </>
+        )}
+
         {displayItems.showSidebar && (
           <>
             <div style={{ width: sidebarWidth }} className="h-full shrink-0">
@@ -554,7 +811,6 @@ export default function App() {
                 onOpenSpeedTest={() => setSpeedTestOpen(true)}
               />
             </div>
-            {/* Vertical resize handle */}
             <div
               onMouseDown={(e) => {
                 e.preventDefault();
@@ -562,9 +818,7 @@ export default function App() {
               }}
               title="拖拽调整左侧边栏宽度"
               className={`w-1 shrink-0 cursor-col-resize transition ${
-                resizingKind === "sidebar"
-                  ? "bg-sky-500"
-                  : "bg-transparent hover:bg-sky-400/70"
+                resizingKind === "sidebar" ? "bg-sky-500" : "bg-transparent hover:bg-sky-400/70"
               }`}
             />
           </>
@@ -603,48 +857,70 @@ export default function App() {
             <TracerouteTab targetHost={activeTab.host} />
           )}
 
-          {/* Keep all open Terminal tabs mounted so xterm buffers persist across tab switches */}
           {tabs
-            .filter((t) => t.kind === "terminal" && t.sessionId)
+            .filter((t) => t.kind === "terminal" && t.paneRoot)
             .map((t) => {
               const isVisible = activeTab.id === t.id;
+              const focusedSid =
+                t.focusedSessionId && sessionsById[t.focusedSessionId]
+                  ? t.focusedSessionId
+                  : findFirstSessionId(t.paneRoot!);
+              const focusedMeta = sessionsById[focusedSid];
               return (
                 <div
                   key={t.id}
                   className={isVisible ? "flex min-h-0 flex-1 flex-col" : "hidden"}
                 >
                   <div className="min-h-[160px] flex-1">
-                    <TerminalTab
-                      sessionId={t.sessionId!}
-                      active={isVisible}
-                      status={t.status ?? "connecting"}
-                      errorMessage={t.errorMessage}
+                    <SplitTerminalWorkspace
+                      paneRoot={t.paneRoot!}
+                      focusedSessionId={focusedSid}
+                      sessionsById={sessionsById}
+                      tabActive={isVisible}
                       fontSize={currentSettings.terminalFontSize}
                       fontFamily={currentSettings.terminalFontFamily}
                       appearance={terminalAppearance}
                       wallpaperDataUrl={wallpaperDataUrl}
                       showCommandBar={displayItems.showCommandBar}
                       followTerminalCwd={followTerminalCwd}
-                      backspaceSequence={t.profile?.advanced.backspaceSequence ?? "del"}
-                      deleteSequence={t.profile?.advanced.deleteSequence ?? "vt220"}
-                      onBroadcastCommand={broadcastToAllTerminals}
-                      onTerminalCwdChange={(path) => handleTerminalCwdChange(t.sessionId!, path)}
-                      onSessionClosed={() =>
+                      onFocusSession={(sid) =>
                         setTabs((prev) =>
                           prev.map((item) =>
                             item.id === t.id
-                              ? { ...item, status: "disconnected", connected: false }
+                              ? {
+                                  ...item,
+                                  focusedSessionId: sid,
+                                  sessionId: sid,
+                                  host: sessionsById[sid]?.host ?? item.host,
+                                }
                               : item
                           )
                         )
                       }
-                      onReconnect={() => handleReconnect(t)}
+                      onUpdateRatio={(splitId, ratio) =>
+                        setTabs((prev) =>
+                          prev.map((item) =>
+                            item.id === t.id && item.paneRoot
+                              ? { ...item, paneRoot: updateSplitRatio(item.paneRoot, splitId, ratio) }
+                              : item
+                          )
+                        )
+                      }
+                      onSplitPane={(targetSid, dir) => {
+                        const prof = sessionsById[targetSid]?.profile;
+                        if (prof) splitWithProfile(t.id, targetSid, prof, dir);
+                      }}
+                      onDetachPane={(sid) => handleDetachPane(t.id, sid)}
+                      onClosePane={(sid) => handleCloseSplitPane(t.id, sid)}
+                      onBroadcastCommand={broadcastToAllTerminals}
+                      onTerminalCwdChange={handleTerminalCwdChange}
+                      onSessionClosed={handleSessionClosed}
+                      onReconnect={handleReconnectSession}
                     />
                   </div>
 
-                  {displayItems.showBottomPanel && (
+                  {displayItems.showBottomPanel && focusedMeta && (
                     <>
-                      {/* Horizontal resize handle */}
                       <div
                         onMouseDown={(e) => {
                           e.preventDefault();
@@ -686,26 +962,31 @@ export default function App() {
                           </button>
                           <span className="ml-auto flex items-center gap-1 pb-1 text-[11px] text-slate-400">
                             <TerminalIcon className="h-3 w-3" />
-                            支持直接拖拽文件或文件夹上传
+                            {focusedMeta.host} · 支持拖拽文件/文件夹上传
                           </span>
                         </div>
                         <div className="min-h-0 flex-1">
                           {bottomTab === "files" ? (
                             <SftpPanel
-                              sessionId={t.sessionId!}
+                              sessionId={focusedMeta.sessionId}
                               downloadDir={downloadDir}
                               active={isVisible && bottomTab === "files"}
-                              connected={t.status === "connected"}
+                              connected={focusedMeta.status === "connected"}
                               followTerminalCwd={followTerminalCwd}
                               onToggleFollowCwd={handleToggleFollowCwd}
-                              terminalCwdSync={cwdSyncBySession[t.sessionId!] ?? null}
+                              terminalCwdSync={cwdSyncBySession[focusedMeta.sessionId] ?? null}
                               viewMode={currentSettings.sftpViewMode ?? "list"}
-                              onChangeViewMode={(mode) => {
-                                persistSettings({
-                                  ...currentSettings,
-                                  sftpViewMode: mode,
-                                }).catch(() => {});
-                              }}
+                              onChangeViewMode={(mode) =>
+                                persistSettings({ ...currentSettings, sftpViewMode: mode }).catch(() => {})
+                              }
+                              showTree={sftpShowTree}
+                              onToggleShowTree={() =>
+                                persistSettings({ ...currentSettings, sftpShowTree: !sftpShowTree }).catch(() => {})
+                              }
+                              treeWidth={sftpTreeWidth}
+                              onChangeTreeWidth={(w) =>
+                                persistSettings({ ...currentSettings, sftpTreeWidth: w }).catch(() => {})
+                              }
                             />
                           ) : (
                             <QuickCommandsPanel
@@ -713,7 +994,7 @@ export default function App() {
                               commands={store.quickCommands}
                               onRunCommand={(cmd, broadcast) => {
                                 if (broadcast) broadcastToAllTerminals(cmd);
-                                else api.sshWrite(t.sessionId!, cmd).catch(() => {});
+                                else api.sshWrite(focusedMeta.sessionId, cmd).catch(() => {});
                               }}
                               onAddGroup={async (name) => {
                                 await api.createCommandGroup(name);
@@ -742,17 +1023,45 @@ export default function App() {
             })}
         </main>
 
-        {/* Transparent drag shield to avoid losing mousemove over xterm canvas */}
         {resizingKind && (
           <div
             className={`fixed inset-0 z-40 ${
-              resizingKind === "sidebar" ? "cursor-col-resize" : "cursor-row-resize"
+              resizingKind === "bottom" ? "cursor-row-resize" : "cursor-col-resize"
             }`}
           />
         )}
       </div>
 
-      {/* Modals & Popovers */}
+      {tabCtxMenu && (
+        <TabContextMenu
+          x={tabCtxMenu.x}
+          y={tabCtxMenu.y}
+          tab={tabCtxMenu.tab}
+          activeTab={activeTab}
+          allTabs={tabs}
+          tabGroups={tabGroups}
+          connections={store.connections}
+          tabBarPosition={tabBarPosition}
+          onCloseMenu={() => setTabCtxMenu(null)}
+          onSplitDuplicate={handleSplitDuplicate}
+          onSplitWithConnection={(tabId, profile, dir) => {
+            const target = tabs.find((t) => t.id === tabId);
+            const targetSid = target?.focusedSessionId ?? target?.sessionId;
+            if (targetSid) splitWithProfile(tabId, targetSid, profile, dir);
+          }}
+          onMergeTabIntoTarget={handleMergeTabIntoTarget}
+          onAssignGroup={(tabId, groupId) =>
+            setTabs((prev) =>
+              prev.map((t) => (t.id === tabId ? { ...t, groupId } : t))
+            )
+          }
+          onCreateGroupForTab={(tabId) => createTabGroup(tabId)}
+          onToggleTabBarPosition={handleToggleTabBarPosition}
+          onCloseTab={closeTab}
+          onCloseOtherTabs={closeOtherTabs}
+        />
+      )}
+
       <SettingsModal
         open={settingsOpen}
         settings={currentSettings}
@@ -761,6 +1070,7 @@ export default function App() {
           setDarkMode(resolveDarkMode(next.theme));
           setSidebarWidth(clamp(next.sidebarWidth ?? 224, SIDEBAR_MIN, SIDEBAR_MAX));
           setBottomHeight(Math.max(BOTTOM_MIN, next.bottomPanelHeight ?? 250));
+          setVerticalTabWidth(clamp(next.verticalTabWidth ?? 196, VTAB_MIN, VTAB_MAX));
           await persistSettings(next);
         }}
       />
@@ -817,7 +1127,7 @@ export default function App() {
       <SpeedTestModal
         open={speedTestOpen}
         sessionId={activeSessionId}
-        hostLabel={activeTab.host ?? ""}
+        hostLabel={activeSessionMeta?.host ?? activeTab.host ?? ""}
         onClose={() => setSpeedTestOpen(false)}
       />
 

@@ -9,6 +9,7 @@ import type {
   ConnectionProfile,
   HostKeyVerifyAction,
   HostKeyVerifyRequest,
+  LocalNetworkInterface,
   NetworkConnectionEntry,
   ProcessDetail,
   QuickCommand,
@@ -19,8 +20,10 @@ import type {
   SpeedTestProgress,
   SshDirScanReport,
   SystemInfoDetail,
+  TabGroupItem,
   TracerouteReport,
   TransferEvent,
+  UpdateCheckReport,
 } from "../types";
 
 export const isTauriEnv = (): boolean =>
@@ -94,8 +97,13 @@ export const api = {
     invoke<void>("kill_process", { sessionId, pid, force }),
   listNetworkConnections: (sessionId: string) =>
     invoke<NetworkConnectionEntry[]>("list_network_connections", { sessionId }),
-  runTraceroute: (targetHost: string) =>
-    invoke<TracerouteReport>("run_traceroute", { targetHost }),
+  listLocalInterfaces: () => invoke<LocalNetworkInterface[]>("list_local_interfaces"),
+  runTraceroute: (targetHost: string, iface?: string | null, elevated = false) =>
+    invoke<TracerouteReport>("run_traceroute", {
+      targetHost,
+      interface: iface ?? null,
+      elevated,
+    }),
   runSpeedTest: (sessionId: string, sizeMb: number) =>
     invoke<SpeedTestProgress>("run_speed_test", { sessionId, sizeMb }),
   cancelSpeedTest: (sessionId: string) =>
@@ -157,6 +165,10 @@ export const api = {
   },
   openLocalFolder: (path: string) => invoke<void>("open_local_folder", { path }),
   setUiZoom: (scalePct: number) => invoke<void>("set_ui_zoom", { scalePct }),
+  readClipboardText: () => invoke<string>("read_clipboard_text"),
+  writeClipboardText: (text: string) => invoke<void>("write_clipboard_text", { text }),
+  saveTabGroups: (groups: TabGroupItem[]) => invoke<void>("save_tab_groups", { groups }),
+  checkAppUpdate: () => invoke<UpdateCheckReport>("check_app_update"),
   openExternalUrl: (url: string) =>
     isTauriEnv() ? openUrl(url) : Promise.resolve(void window.open(url, "_blank", "noopener,noreferrer")),
 
@@ -171,3 +183,27 @@ export const api = {
   onHostKeyVerify: (cb: (req: HostKeyVerifyRequest) => void): Promise<UnlistenFn> =>
     listen<HostKeyVerifyRequest>("ssh-host-key-verify", (e) => cb(e.payload)),
 };
+
+export async function copyTextToClipboard(text: string): Promise<void> {
+  if (!text) return;
+  if (isTauriEnv()) {
+    try {
+      await api.writeClipboardText(text);
+      return;
+    } catch {
+      // Fallback to browser clipboard API
+    }
+  }
+  await navigator.clipboard.writeText(text);
+}
+
+export async function readTextFromClipboard(): Promise<string> {
+  if (isTauriEnv()) {
+    try {
+      return await api.readClipboardText();
+    } catch {
+      // Fallback to browser clipboard API
+    }
+  }
+  return await navigator.clipboard.readText();
+}

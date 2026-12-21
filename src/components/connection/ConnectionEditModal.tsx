@@ -1,293 +1,75 @@
 import React, { useState } from "react";
-import {
-  X,
-  Plus,
-  FolderPlus,
-  Search,
-  Settings2,
-  Trash2,
-  Server,
-  Folder,
-  AlertTriangle,
-  KeyRound,
-} from "lucide-react";
-import type { AuthMethod, ConnectionFolder, ConnectionProfile, TunnelRule } from "../types";
-import { api } from "../services/tauriApi";
-import { useDialog } from "./DialogProvider";
+import { X, Plus, Trash2, AlertTriangle } from "lucide-react";
+import type {
+  AuthMethod,
+  ConnectionFolder,
+  ConnectionProfile,
+  TunnelRule,
+} from "../../types";
+import { api } from "../../services/tauriApi";
 
 interface Props {
-  open: boolean;
+  editing: ConnectionProfile;
   folders: ConnectionFolder[];
-  connections: ConnectionProfile[];
-  closeOnConnect: boolean;
-  onToggleCloseOnConnect: (val: boolean) => void;
+  onChange: (next: ConnectionProfile) => void;
   onClose: () => void;
-  onConnect: (profile: ConnectionProfile) => void;
-  onSaveConnection: (profile: ConnectionProfile) => Promise<void>;
-  onDeleteConnection: (id: string) => Promise<void>;
-  onCreateFolder: (name: string) => Promise<void>;
-  onDeleteFolder: (id: string) => Promise<void>;
-  onOpenSshImport: () => void;
+  onSave: (profile: ConnectionProfile) => Promise<void>;
 }
 
-const emptyProfile = (): ConnectionProfile => ({
-  id: "",
-  folderId: null,
-  name: "",
-  host: "",
-  port: 22,
-  username: "root",
-  authMethod: "password",
-  password: "",
-  privateKeyPath: "",
-  privateKeyPassphrase: "",
-  remark: "",
-  proxy: { enabled: false, proxyType: "socks5", host: "", port: 1080 },
-  tunnels: [],
-  advanced: {
-    charset: "UTF-8",
-    startupCommand: "",
-    backspaceSequence: "del",
-    deleteSequence: "vt220",
-    keepaliveIntervalSecs: 30,
-    disableMonitor: false,
-  },
-});
-
-export const ConnectionManagerModal: React.FC<Props> = ({
-  open,
+export const ConnectionEditModal: React.FC<Props> = ({
+  editing,
   folders,
-  connections,
-  closeOnConnect,
-  onToggleCloseOnConnect,
+  onChange,
   onClose,
-  onConnect,
-  onSaveConnection,
-  onDeleteConnection,
-  onCreateFolder,
-  onDeleteFolder,
-  onOpenSshImport,
+  onSave,
 }) => {
-  const { prompt, confirm } = useDialog();
-  const [search, setSearch] = useState("");
-  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
-  const [editing, setEditing] = useState<ConnectionProfile | null>(null);
   const [editTab, setEditTab] = useState<"ssh" | "advanced" | "proxy" | "tunnels">("ssh");
   const [validationMsg, setValidationMsg] = useState<string | null>(null);
 
-  if (!open) return null;
-
-  const filtered = connections.filter((c) => {
-    const matchFolder = !selectedFolderId || c.folderId === selectedFolderId;
-    const matchQuery =
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.host.toLowerCase().includes(search.toLowerCase()) ||
-      c.username.toLowerCase().includes(search.toLowerCase());
-    return matchFolder && matchQuery;
-  });
+  const setEditing = (next: ConnectionProfile | null) => {
+    if (!next) onClose();
+    else onChange(next);
+  };
 
   const handleSave = async () => {
-    if (!editing) return;
+    setValidationMsg(null);
     if (!editing.host.trim()) {
-      setValidationMsg("请输入主机地址");
+      setValidationMsg("请填写主机地址");
       return;
     }
-    const payload: ConnectionProfile = {
+    if (!editing.username.trim()) {
+      setValidationMsg("请填写用户名");
+      return;
+    }
+    if (
+      editing.authMethod === "public_key" &&
+      !editing.privateKeyPath?.trim()
+    ) {
+      setValidationMsg("公钥认证需要选择私钥文件路径");
+      return;
+    }
+    await onSave({
       ...editing,
       name: editing.name.trim() || editing.host.trim(),
-    };
-    await onSaveConnection(payload);
-    setEditing(null);
-    setValidationMsg(null);
+    });
+    onClose();
   };
 
   const addTunnelRule = () => {
-    if (!editing) return;
     const rule: TunnelRule = {
       id: crypto.randomUUID(),
-      name: `转发-${editing.tunnels.length + 1}`,
+      name: `隧道 ${editing.tunnels.length + 1}`,
       tunnelType: "local",
       bindHost: "127.0.0.1",
-      bindPort: 8080,
+      bindPort: 8080 + editing.tunnels.length,
       targetHost: "127.0.0.1",
       targetPort: 80,
       enabled: true,
     };
-    setEditing({ ...editing, tunnels: [...editing.tunnels, rule] });
+    onChange({ ...editing, tunnels: [...editing.tunnels, rule] });
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/30 backdrop-blur-[1px]">
-      <div className="flex h-[540px] max-h-[92vh] w-[760px] max-w-[95vw] flex-col overflow-hidden rounded-lg border border-slate-300 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
-        {/* Title bar */}
-        <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-800">
-          <span className="text-sm font-semibold">连接管理器</span>
-          <button onClick={onClose} className="rounded p-1 hover:bg-slate-200 dark:hover:bg-slate-700">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        {/* Toolbar */}
-        <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 dark:border-slate-700">
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={() => {
-                setEditing({ ...emptyProfile(), folderId: selectedFolderId });
-                setEditTab("ssh");
-                setValidationMsg(null);
-              }}
-              className="inline-flex items-center gap-1 rounded bg-sky-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-sky-700"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              新建 SSH 连接
-            </button>
-            <button
-              onClick={async () => {
-                const name = await prompt({
-                  title: "新建连接文件夹",
-                  label: "请输入文件夹名称：",
-                  placeholder: "例如：生产服务器",
-                });
-                if (name?.trim()) onCreateFolder(name.trim());
-              }}
-              className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800"
-            >
-              <FolderPlus className="h-3.5 w-3.5" />
-              新建文件夹
-            </button>
-            <button
-              onClick={onOpenSshImport}
-              className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800"
-            >
-              <KeyRound className="h-3.5 w-3.5 text-sky-600" />
-              导入 ~/.ssh
-            </button>
-          </div>
-          <div className="relative w-56">
-            <Search className="pointer-events-none absolute left-2 top-1.5 h-3.5 w-3.5 text-slate-400" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索主机、名称或用户名..."
-              className="w-full rounded border border-slate-300 bg-white py-1 pl-7 pr-2 text-xs outline-none focus:border-sky-500 dark:border-slate-600 dark:bg-slate-800"
-            />
-          </div>
-        </div>
-
-        {/* List */}
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          {/* Folder filter sidebar */}
-          <div className="w-40 shrink-0 overflow-y-auto border-r border-slate-200 bg-slate-50/60 p-2 dark:border-slate-700 dark:bg-slate-800/40">
-            <button
-              onClick={() => setSelectedFolderId(null)}
-              className={`mb-1 flex w-full items-center justify-between rounded px-2 py-1 text-left text-xs ${
-                selectedFolderId === null
-                  ? "bg-sky-100 font-medium text-sky-700 dark:bg-sky-900/50 dark:text-sky-300"
-                  : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-              }`}
-            >
-              <span>全部连接</span>
-              <span className="text-[10px] text-slate-400">{connections.length}</span>
-            </button>
-            {folders.map((folder) => (
-              <div
-                key={folder.id}
-                onClick={() => setSelectedFolderId(folder.id)}
-                className={`group mb-0.5 flex cursor-pointer items-center justify-between gap-1 rounded px-2 py-1 text-xs ${
-                  selectedFolderId === folder.id
-                    ? "bg-sky-100 font-medium text-sky-700 dark:bg-sky-900/50 dark:text-sky-300"
-                    : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                }`}
-              >
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <Folder className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                  <span className="truncate">{folder.name}</span>
-                </span>
-                <button
-                  title="删除文件夹"
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    const ok = await confirm({
-                      title: "删除文件夹",
-                      message: `确认删除文件夹「${folder.name}」吗？（其中连接将移至未分组）`,
-                      confirmText: "删除",
-                      danger: true,
-                    });
-                    if (ok) {
-                      if (selectedFolderId === folder.id) setSelectedFolderId(null);
-                      onDeleteFolder(folder.id);
-                    }
-                  }}
-                  className="rounded p-0.5 text-rose-500 opacity-0 hover:bg-rose-100 group-hover:opacity-100 dark:hover:bg-rose-900/40"
-                >
-                  <Trash2 className="h-3 w-3" />
-                </button>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-2">
-          {filtered.map((conn) => (
-            <div
-              key={conn.id}
-              onDoubleClick={() => {
-                onConnect(conn);
-                if (closeOnConnect) onClose();
-              }}
-              className="group grid cursor-pointer grid-cols-12 items-center rounded px-2.5 py-1.5 text-xs hover:bg-sky-50 dark:hover:bg-slate-800"
-            >
-              <div className="col-span-4 flex items-center gap-2 font-medium">
-                <Server className="h-3.5 w-3.5 text-sky-600" />
-                <span className="truncate">{conn.name}</span>
-              </div>
-              <div className="col-span-4 truncate font-mono text-slate-500">{conn.host}</div>
-              <div className="col-span-1 font-mono text-slate-500">{conn.port}</div>
-              <div className="col-span-2 truncate text-slate-500">{conn.username}</div>
-              <div className="col-span-1 flex justify-end gap-1 opacity-0 group-hover:opacity-100">
-                <button
-                  title="编辑"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setEditing({ ...conn });
-                    setEditTab("ssh");
-                    setValidationMsg(null);
-                  }}
-                  className="rounded p-1 hover:bg-slate-200 dark:hover:bg-slate-700"
-                >
-                  <Settings2 className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  title="删除"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDeleteConnection(conn.id);
-                  }}
-                  className="rounded p-1 text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-900/40"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          ))}
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-2 text-xs dark:border-slate-700 dark:bg-slate-800">
-          <label className="flex cursor-pointer items-center gap-1.5 text-slate-600 dark:text-slate-300">
-            <input
-              type="checkbox"
-              checked={closeOnConnect}
-              onChange={(e) => onToggleCloseOnConnect(e.target.checked)}
-            />
-            连接后关闭窗口
-          </label>
-          <span className="text-slate-400">双击条目建立 SSH 会话</span>
-        </div>
-      </div>
-
-      {/* Sub-modal: Edit / New Connection */}
-      {editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35">
           <div className="flex h-[500px] max-h-[90vh] w-[660px] max-w-[94vw] flex-col overflow-hidden rounded-lg border border-slate-300 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-800">
@@ -766,7 +548,6 @@ export const ConnectionManagerModal: React.FC<Props> = ({
             </div>
           </div>
         </div>
-      )}
-    </div>
+
   );
 };
