@@ -78,6 +78,12 @@ export const api = {
 
   sshConnect: (sessionId: string, connectionId: string, cols: number, rows: number) =>
     invoke<void>("ssh_connect", { sessionId, connectionId, cols, rows }),
+  sshConnectEphemeral: (
+    sessionId: string,
+    profile: ConnectionProfile,
+    cols: number,
+    rows: number
+  ) => invoke<void>("ssh_connect_ephemeral", { sessionId, profile, cols, rows }),
   respondHostKeyVerify: (requestId: string, action: HostKeyVerifyAction) =>
     invoke<void>("respond_host_key_verify", { requestId, action }),
   sshDisconnect: (sessionId: string) => invoke<void>("ssh_disconnect", { sessionId }),

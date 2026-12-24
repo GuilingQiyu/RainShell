@@ -1,5 +1,22 @@
 # RainShell 版本发布记录 (Version History)
 
+## v0.3.1 (2026-12-24)
+
+### 新增特性与体验优化
+- **状态监控默认 2s 刷新与设置拉条调节 (`models/settings.rs` + `BehaviorSettingsTab.tsx` + `useMetricsPolling.ts` + `ProcessTab.tsx` + `NetworkTab.tsx`)**：
+  - 将左侧状态监控边栏、进程监控与网络监控的默认刷新间隔统一调整为 **2.0 秒**（原 2.5s / 4.0s）。
+  - 在「设置 → 行为与传输」顶部新增**状态监控更新速度**滑块（`0.5s – 10.0s`，步进 `0.5s`）与快捷档位按钮（`0.5s` / `1s` / `2s` / `3s` / `5s` / `10s`），保存后即时生效并持久化。
+- **免保存临时 SSH 连接 (`lib.rs` + `QuickConnectModal.tsx` + `StartPage.tsx` + `TitleBar.tsx` + `ConnectionManagerModal.tsx`)**：
+  - 新增后端免持久化连接命令 `ssh_connect_ephemeral` 与「临时 SSH 连接」弹窗，支持不写入本地连接列表与 `store.json` 的情况下直接连接主机。
+  - 弹窗顶部支持一行式快捷解析（如 `user@host:port`、`ssh -p 2222 -i ~/.ssh/id_ed25519 root@1.2.3.4`、`[ipv6]:2222`），并支持密码/公钥/键盘交互认证与可选代理；在起始页、标题栏及连接管理器工具栏均提供快捷入口，临时会话同样支持断线重连与分屏。
+
+### 问题修复
+- **修复终端内链接点击无法跳转 (`terminalRegistry.ts` + `TerminalContextMenu.tsx`)**：
+  - 为 `WebLinksAddon` 与 xterm OSC 8 `linkHandler` 绑定安全外部链接回调（严格校验 `http:` / `https:` / `mailto:` 协议），改用 `@tauri-apps/plugin-opener` 拉起系统默认浏览器，替代在 Tauri 单窗口 WebView 下失效的 `window.open()`。
+  - 终端右键菜单新增：当选中单行合法 `http://` 或 `https://` 链接时直接提供「在浏览器中打开链接」。
+
+---
+
 ## v0.3.0 (2026-12-21)
 
 ### 新增特性与重大升级

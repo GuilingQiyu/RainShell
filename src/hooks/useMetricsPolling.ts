@@ -5,13 +5,16 @@ import { api, isTauriEnv } from "../services/tauriApi";
 export function useMetricsPolling(
   activeSessionId: string | null,
   isConnected: boolean,
-  enabled: boolean
+  enabled: boolean,
+  intervalMs = 2000
 ) {
   const [metricsBySession, setMetricsBySession] = useState<Record<string, ServerMetrics>>({});
   const [pingHistory, setPingHistory] = useState<Record<string, number[]>>({});
   const [netHistory, setNetHistory] = useState<
     Record<string, Record<string, { rx: number; tx: number }[]>>
   >({});
+
+  const delayMs = Math.min(10000, Math.max(500, intervalMs || 2000));
 
   useEffect(() => {
     if (!activeSessionId || !isConnected || !enabled || !isTauriEnv()) {
@@ -22,7 +25,7 @@ export function useMetricsPolling(
 
     const scheduleNext = () => {
       if (cancelled) return;
-      timer = setTimeout(poll, 2500);
+      timer = setTimeout(poll, delayMs);
     };
 
     const poll = async () => {
@@ -72,7 +75,7 @@ export function useMetricsPolling(
       if (timer) clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [activeSessionId, isConnected, enabled]);
+  }, [activeSessionId, isConnected, enabled, delayMs]);
 
   return { metricsBySession, pingHistory, netHistory };
 }

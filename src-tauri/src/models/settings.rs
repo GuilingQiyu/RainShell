@@ -45,6 +45,10 @@ fn default_vertical_tab_width() -> u16 {
     196
 }
 
+fn default_metrics_refresh_interval_ms() -> u32 {
+    2000
+}
+
 fn default_terminal_font_size() -> u16 {
     14
 }
@@ -228,6 +232,8 @@ pub struct AppSettings {
     pub tab_bar_position: String, // "top" | "left"
     #[serde(default = "default_vertical_tab_width")]
     pub vertical_tab_width: u16,
+    #[serde(default = "default_metrics_refresh_interval_ms")]
+    pub metrics_refresh_interval_ms: u32,
     #[serde(default)]
     pub display_items: DisplayItemsConfig,
     #[serde(default)]
@@ -254,6 +260,7 @@ impl Default for AppSettings {
             sftp_tree_width: default_sftp_tree_width(),
             tab_bar_position: default_tab_bar_position(),
             vertical_tab_width: default_vertical_tab_width(),
+            metrics_refresh_interval_ms: default_metrics_refresh_interval_ms(),
             display_items: DisplayItemsConfig::default(),
             terminal_appearance: TerminalAppearanceConfig::default(),
         }

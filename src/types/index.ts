@@ -148,6 +148,7 @@ export interface AppSettings {
   sftpTreeWidth?: number;
   tabBarPosition?: TabBarPosition;
   verticalTabWidth?: number;
+  metricsRefreshIntervalMs?: number;
   displayItems?: DisplayItemsConfig;
   terminalAppearance?: TerminalAppearanceConfig;
 }
@@ -388,6 +389,7 @@ export interface TerminalSessionMeta {
   status: SessionStatus;
   errorMessage?: string;
   profile?: ConnectionProfile;
+  isTemporary?: boolean;
 }
 
 export interface WorkspaceTab {

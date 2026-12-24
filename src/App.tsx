@@ -25,6 +25,7 @@ import {
 } from "./themes/presets";
 import { StartPage } from "./components/StartPage";
 import { ConnectionManagerModal } from "./components/connection/ConnectionManagerModal";
+import { QuickConnectModal } from "./components/connection/QuickConnectModal";
 import { MonitorSidebar } from "./components/MonitorSidebar";
 import { TitleBar } from "./components/tabs/TitleBar";
 import { VerticalTabRail } from "./components/tabs/VerticalTabRail";
@@ -82,6 +83,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   sftpTreeWidth: 190,
   tabBarPosition: "top",
   verticalTabWidth: 196,
+  metricsRefreshIntervalMs: 2000,
   displayItems: DEFAULT_DISPLAY_ITEMS,
   terminalAppearance: DEFAULT_TERMINAL_APPEARANCE,
 };
@@ -109,6 +111,7 @@ export default function App() {
   } | null>(null);
 
   const [managerOpen, setManagerOpen] = useState(false);
+  const [quickConnectOpen, setQuickConnectOpen] = useState(false);
   const [sshImportOpen, setSshImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
@@ -318,17 +321,27 @@ export default function App() {
       ? activeSessionMeta?.status === "connected"
       : activeTab.status === "connected";
 
+  const metricsRefreshIntervalMs = currentSettings.metricsRefreshIntervalMs ?? 2000;
   const { metricsBySession, pingHistory, netHistory } = useMetricsPolling(
     activeSessionId,
     isActiveSessionConnected,
-    displayItems.showSidebar
+    displayItems.showSidebar,
+    metricsRefreshIntervalMs
   );
 
   const establishConnection = useCallback(
-    async (sessionId: string, connectionId: string) => {
+    async (
+      sessionId: string,
+      connectionId: string,
+      ephemeralProfile?: ConnectionProfile
+    ) => {
       if (!isTauriEnv()) return;
       try {
-        await api.sshConnect(sessionId, connectionId, 120, 32);
+        if (ephemeralProfile) {
+          await api.sshConnectEphemeral(sessionId, ephemeralProfile, 120, 32);
+        } else {
+          await api.sshConnect(sessionId, connectionId, 120, 32);
+        }
         setSessionsById((prev) => ({
           ...prev,
           [sessionId]: prev[sessionId]
@@ -349,7 +362,9 @@ export default function App() {
             return t;
           })
         );
-        reloadStore();
+        if (!ephemeralProfile) {
+          reloadStore();
+        }
       } catch (e) {
         const msg = String(e);
         setSessionsById((prev) => ({
@@ -372,19 +387,34 @@ export default function App() {
 
   const createSessionMeta = (
     sessionId: string,
-    profile: ConnectionProfile
+    profile: ConnectionProfile,
+    isTemporary = false
   ): TerminalSessionMeta => ({
     sessionId,
     connectionId: profile.id,
-    title: profile.name || profile.host,
+    title: isTemporary
+      ? `[临时] ${profile.username}@${profile.host}`
+      : profile.name || profile.host,
     host: profile.host,
     status: "connecting",
     profile,
+    isTemporary,
   });
 
-  const handleConnect = async (profile: ConnectionProfile) => {
+  const handleConnect = async (
+    profile: ConnectionProfile,
+    opts?: { temporary?: boolean }
+  ) => {
+    const isTemporary = Boolean(opts?.temporary || profile.id.startsWith("temp-"));
+    const effectiveProfile: ConnectionProfile = isTemporary
+      ? {
+          ...profile,
+          id: profile.id.trim() || `temp-${crypto.randomUUID()}`,
+          name: profile.name.trim() || `${profile.username}@${profile.host}`,
+        }
+      : profile;
     const sessionId = crypto.randomUUID();
-    const meta = createSessionMeta(sessionId, profile);
+    const meta = createSessionMeta(sessionId, effectiveProfile, isTemporary);
     setSessionsById((prev) => ({ ...prev, [sessionId]: meta }));
     const tab: WorkspaceTab = {
       id: sessionId,
@@ -393,15 +423,19 @@ export default function App() {
       paneRoot: { type: "leaf", sessionId },
       focusedSessionId: sessionId,
       sessionId,
-      connectionId: profile.id,
-      host: profile.host,
+      connectionId: effectiveProfile.id,
+      host: effectiveProfile.host,
       connected: false,
       status: "connecting",
-      profile,
+      profile: effectiveProfile,
     };
     setTabs((prev) => [...prev, tab]);
     setActiveTabId(tab.id);
-    await establishConnection(sessionId, profile.id);
+    await establishConnection(
+      sessionId,
+      effectiveProfile.id,
+      isTemporary ? effectiveProfile : undefined
+    );
   };
 
   const handleReconnectSession = useCallback(
@@ -412,7 +446,12 @@ export default function App() {
         ...prev,
         [sessionId]: { ...prev[sessionId], status: "connecting", errorMessage: undefined },
       }));
-      await establishConnection(sessionId, meta.connectionId);
+      const isTemp = Boolean(meta.isTemporary || meta.connectionId.startsWith("temp-"));
+      await establishConnection(
+        sessionId,
+        meta.connectionId,
+        isTemp ? meta.profile : undefined
+      );
     },
     [sessionsById, establishConnection]
   );
@@ -488,7 +527,8 @@ export default function App() {
     direction: SplitDirection
   ) => {
     const newSessionId = crypto.randomUUID();
-    const meta = createSessionMeta(newSessionId, profile);
+    const isTemporary = profile.id.startsWith("temp-");
+    const meta = createSessionMeta(newSessionId, profile, isTemporary);
     setSessionsById((prev) => ({ ...prev, [newSessionId]: meta }));
     setTabs((prev) =>
       prev.map((t) => {
@@ -504,7 +544,11 @@ export default function App() {
       })
     );
     setActiveTabId(tabId);
-    await establishConnection(newSessionId, profile.id);
+    await establishConnection(
+      newSessionId,
+      profile.id,
+      isTemporary ? profile : undefined
+    );
   };
 
   const handleSplitDuplicate = (tabId: string, direction: SplitDirection) => {
@@ -735,6 +779,7 @@ export default function App() {
         onGroupContextMenu={handleGroupContextMenu}
         onToggleTabBarPosition={handleToggleTabBarPosition}
         onOpenManager={() => setManagerOpen(true)}
+        onOpenQuickConnect={() => setQuickConnectOpen(true)}
         onToggleTransfer={() => setTransferOpen((v) => !v)}
         onToggleDarkMode={handleToggleDarkMode}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -829,6 +874,7 @@ export default function App() {
             <StartPage
               connections={store.connections}
               onConnect={handleConnect}
+              onOpenQuickConnect={() => setQuickConnectOpen(true)}
               onOpenManager={() => setManagerOpen(true)}
               onOpenSshImport={() => setSshImportOpen(true)}
               onClearHistory={async () => {
@@ -846,11 +892,17 @@ export default function App() {
           )}
 
           {activeTab.kind === "process" && activeTab.sessionId && (
-            <ProcessTab sessionId={activeTab.sessionId} />
+            <ProcessTab
+              sessionId={activeTab.sessionId}
+              refreshIntervalMs={metricsRefreshIntervalMs}
+            />
           )}
 
           {activeTab.kind === "network" && activeTab.sessionId && (
-            <NetworkTab sessionId={activeTab.sessionId} />
+            <NetworkTab
+              sessionId={activeTab.sessionId}
+              refreshIntervalMs={metricsRefreshIntervalMs}
+            />
           )}
 
           {activeTab.kind === "traceroute" && activeTab.host && (
@@ -1102,6 +1154,13 @@ export default function App() {
           reloadStore();
         }}
         onOpenSshImport={() => setSshImportOpen(true)}
+        onOpenQuickConnect={() => setQuickConnectOpen(true)}
+      />
+
+      <QuickConnectModal
+        open={quickConnectOpen}
+        onClose={() => setQuickConnectOpen(false)}
+        onConnectTemporary={(profile) => handleConnect(profile, { temporary: true })}
       />
 
       <SshImportModal

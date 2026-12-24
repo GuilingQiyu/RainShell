@@ -10,6 +10,7 @@ import {
   Folder,
   AlertTriangle,
   KeyRound,
+  Zap,
 } from "lucide-react";
 import type { AuthMethod, ConnectionFolder, ConnectionProfile, TunnelRule } from "../../types";
 import { api } from "../../services/tauriApi";
@@ -29,6 +30,7 @@ interface Props {
   onCreateFolder: (name: string) => Promise<void>;
   onDeleteFolder: (id: string) => Promise<void>;
   onOpenSshImport: () => void;
+  onOpenQuickConnect: () => void;
 }
 
 const emptyProfile = (): ConnectionProfile => ({
@@ -68,6 +70,7 @@ export const ConnectionManagerModal: React.FC<Props> = ({
   onCreateFolder,
   onDeleteFolder,
   onOpenSshImport,
+  onOpenQuickConnect,
 }) => {
   const { prompt, confirm } = useDialog();
   const [search, setSearch] = useState("");
@@ -141,6 +144,16 @@ export const ConnectionManagerModal: React.FC<Props> = ({
             >
               <Plus className="h-3.5 w-3.5" />
               新建 SSH 连接
+            </button>
+            <button
+              onClick={() => {
+                if (closeOnConnect) onClose();
+                onOpenQuickConnect();
+              }}
+              className="inline-flex items-center gap-1 rounded border border-amber-400 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-900/50"
+            >
+              <Zap className="h-3.5 w-3.5" />
+              临时连接
             </button>
             <button
               onClick={async () => {

@@ -47,6 +47,24 @@ export function extractSingleLineSelection(term: Terminal): string | undefined {
   return trimmed.slice(0, 80);
 }
 
+export function openSafeTerminalUrl(rawUri: string): void {
+  const trimmed = rawUri.trim();
+  if (!trimmed) return;
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.protocol !== "http:" &&
+      parsed.protocol !== "https:" &&
+      parsed.protocol !== "mailto:"
+    ) {
+      return;
+    }
+    api.openExternalUrl(parsed.toString()).catch(() => {});
+  } catch {
+    // Ignore malformed URLs
+  }
+}
+
 const registry = new Map<string, TerminalController>();
 
 export function acquireTerminalController(
@@ -76,10 +94,20 @@ export function acquireTerminalController(
     fontFamily: opts.fontFamily,
     theme: opts.theme,
     scrollback: 5000,
+    linkHandler: {
+      activate: (_event, text) => {
+        openSafeTerminalUrl(text);
+      },
+      allowNonHttpProtocols: false,
+    },
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
-  term.loadAddon(new WebLinksAddon());
+  term.loadAddon(
+    new WebLinksAddon((_event, uri) => {
+      openSafeTerminalUrl(uri);
+    })
+  );
 
   const controller: TerminalController = {
     sessionId,

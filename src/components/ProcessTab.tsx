@@ -6,9 +6,11 @@ import { useDialog } from "./DialogProvider";
 
 interface Props {
   sessionId: string;
+  refreshIntervalMs?: number;
 }
 
-export const ProcessTab: React.FC<Props> = ({ sessionId }) => {
+export const ProcessTab: React.FC<Props> = ({ sessionId, refreshIntervalMs = 2000 }) => {
+  const delayMs = Math.min(10000, Math.max(500, refreshIntervalMs || 2000));
   const { confirm } = useDialog();
   const [procs, setProcs] = useState<ProcessDetail[]>([]);
   const [filter, setFilter] = useState("");
@@ -34,7 +36,7 @@ export const ProcessTab: React.FC<Props> = ({ sessionId }) => {
 
     const scheduleNext = () => {
       if (cancelled) return;
-      timer = setTimeout(tick, 4000);
+      timer = setTimeout(tick, delayMs);
     };
 
     const tick = async () => {
@@ -59,7 +61,7 @@ export const ProcessTab: React.FC<Props> = ({ sessionId }) => {
       if (timer) clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [load]);
+  }, [load, delayMs]);
 
   const filtered = procs.filter(
     (p) =>

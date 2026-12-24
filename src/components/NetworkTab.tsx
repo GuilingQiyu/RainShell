@@ -5,9 +5,11 @@ import { api } from "../services/tauriApi";
 
 interface Props {
   sessionId: string;
+  refreshIntervalMs?: number;
 }
 
-export const NetworkTab: React.FC<Props> = ({ sessionId }) => {
+export const NetworkTab: React.FC<Props> = ({ sessionId, refreshIntervalMs = 2000 }) => {
+  const delayMs = Math.min(10000, Math.max(500, refreshIntervalMs || 2000));
   const [rows, setRows] = useState<NetworkConnectionEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const inFlightRef = useRef(false);
@@ -31,7 +33,7 @@ export const NetworkTab: React.FC<Props> = ({ sessionId }) => {
 
     const scheduleNext = () => {
       if (cancelled) return;
-      timer = setTimeout(tick, 4000);
+      timer = setTimeout(tick, delayMs);
     };
 
     const tick = async () => {
@@ -57,7 +59,7 @@ export const NetworkTab: React.FC<Props> = ({ sessionId }) => {
       if (timer) clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [load]);
+  }, [load, delayMs]);
 
   return (
     <div className="flex h-full flex-col bg-white text-xs dark:bg-slate-900">

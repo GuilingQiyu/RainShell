@@ -44,6 +44,7 @@ function buildDraftFromSettings(settings: AppSettings): AppSettings {
     sftpTreeWidth: settings.sftpTreeWidth ?? 190,
     tabBarPosition: settings.tabBarPosition ?? "top",
     verticalTabWidth: settings.verticalTabWidth ?? 196,
+    metricsRefreshIntervalMs: settings.metricsRefreshIntervalMs ?? 2000,
     displayItems: { ...DEFAULT_DISPLAY_ITEMS, ...(settings.displayItems ?? {}) },
     terminalAppearance: {
       ...DEFAULT_TERMINAL_APPEARANCE,

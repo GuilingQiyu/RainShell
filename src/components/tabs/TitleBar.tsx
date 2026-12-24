@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   FolderKanban,
+  Zap,
   Plus,
   X,
   ArrowUpDown,
@@ -40,6 +41,7 @@ interface Props {
   onGroupContextMenu: (e: React.MouseEvent, group: TabGroupItem) => void;
   onToggleTabBarPosition: () => void;
   onOpenManager: () => void;
+  onOpenQuickConnect: () => void;
   onToggleTransfer: () => void;
   onToggleDarkMode: () => void;
   onOpenSettings: () => void;
@@ -59,6 +61,7 @@ export const TitleBar: React.FC<Props> = ({
   onGroupContextMenu,
   onToggleTabBarPosition,
   onOpenManager,
+  onOpenQuickConnect,
   onToggleTransfer,
   onToggleDarkMode,
   onOpenSettings,
@@ -243,6 +246,13 @@ export const TitleBar: React.FC<Props> = ({
             className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-sky-700 hover:bg-sky-100 dark:text-sky-300 dark:hover:bg-slate-800"
           >
             <FolderKanban className="h-3.5 w-3.5" />
+          </button>
+          <button
+            title="临时连接（不保存）"
+            onClick={onOpenQuickConnect}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:text-amber-400 dark:hover:bg-slate-800"
+          >
+            <Zap className="h-3.5 w-3.5" />
           </button>
 
           {tabBarPosition === "top" ? (

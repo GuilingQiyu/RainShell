@@ -1,5 +1,5 @@
 import React from "react";
-import { Server, Plus, Trash2, FolderKanban, Scale, KeyRound } from "lucide-react";
+import { Server, Plus, Trash2, FolderKanban, Scale, KeyRound, Zap } from "lucide-react";
 import type { ConnectionProfile } from "../types";
 import { api } from "../services/tauriApi";
 import { RainShellLogo } from "./RainShellLogo";
@@ -7,6 +7,7 @@ import { RainShellLogo } from "./RainShellLogo";
 interface Props {
   connections: ConnectionProfile[];
   onConnect: (profile: ConnectionProfile) => void;
+  onOpenQuickConnect: () => void;
   onOpenManager: () => void;
   onOpenSshImport: () => void;
   onClearHistory: () => void;
@@ -15,6 +16,7 @@ interface Props {
 export const StartPage: React.FC<Props> = ({
   connections,
   onConnect,
+  onOpenQuickConnect,
   onOpenManager,
   onOpenSshImport,
   onClearHistory,
@@ -37,6 +39,13 @@ export const StartPage: React.FC<Props> = ({
             </span>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              onClick={onOpenQuickConnect}
+              className="inline-flex items-center gap-1.5 rounded bg-sky-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-sky-700"
+            >
+              <Zap className="h-3.5 w-3.5" />
+              临时连接
+            </button>
             <button
               onClick={onOpenSshImport}
               className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
@@ -68,6 +77,13 @@ export const StartPage: React.FC<Props> = ({
               还没有保存的 SSH 连接
             </p>
             <div className="flex items-center gap-2.5">
+              <button
+                onClick={onOpenQuickConnect}
+                className="inline-flex items-center gap-1.5 rounded border border-amber-400 bg-amber-50 px-3.5 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-900/50"
+              >
+                <Zap className="h-3.5 w-3.5" />
+                临时连接
+              </button>
               <button
                 onClick={onOpenManager}
                 className="inline-flex items-center gap-1.5 rounded bg-sky-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-sky-700"

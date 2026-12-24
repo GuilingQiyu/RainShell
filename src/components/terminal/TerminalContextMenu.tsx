@@ -11,7 +11,9 @@ import {
   Trash2,
   RotateCcw,
   RefreshCw,
+  Globe,
 } from "lucide-react";
+import { openSafeTerminalUrl } from "./terminalRegistry";
 
 interface Props {
   x: number;
@@ -99,6 +101,18 @@ export const TerminalContextMenu: React.FC<Props> = ({
   const searchSeed = isSingleLineSelection ? trimmedSelection.slice(0, 80) : "";
   const searchPreview =
     searchSeed.length > 18 ? `${searchSeed.slice(0, 18)}…` : searchSeed;
+  const selectedUrl = (() => {
+    if (!isSingleLineSelection) return null;
+    try {
+      const parsed = new URL(trimmedSelection);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.toString();
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  })();
   const canPaste = status === "connected";
   const showReconnect = status === "disconnected" || status === "error";
 
@@ -160,7 +174,21 @@ export const TerminalContextMenu: React.FC<Props> = ({
 
       <div className="my-1 border-t border-slate-100 dark:border-slate-700" />
 
-      {/* Search */}
+      {/* Search & Links */}
+      {selectedUrl && (
+        <button
+          onClick={() => {
+            openSafeTerminalUrl(selectedUrl);
+            onClose();
+          }}
+          className={itemCls}
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <Globe className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span className="truncate">在浏览器中打开链接</span>
+          </span>
+        </button>
+      )}
       {isSingleLineSelection && (
         <button
           onClick={() => {

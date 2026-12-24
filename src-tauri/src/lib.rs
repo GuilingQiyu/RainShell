@@ -250,6 +250,37 @@ async fn ssh_connect(
 }
 
 #[tauri::command]
+async fn ssh_connect_ephemeral(
+    app: AppHandle,
+    runtime: State<'_, AppRuntime>,
+    session_id: String,
+    mut profile: ConnectionProfile,
+    cols: u32,
+    rows: u32,
+) -> Result<(), String> {
+    profile.host = profile.host.trim().to_string();
+    profile.username = profile.username.trim().to_string();
+    if profile.host.is_empty() {
+        return Err("请输入主机地址".to_string());
+    }
+    if profile.username.is_empty() {
+        return Err("请输入用户名".to_string());
+    }
+    if profile.id.trim().is_empty() {
+        profile.id = format!("temp-{}", uuid::Uuid::new_v4());
+    }
+    if profile.name.trim().is_empty() {
+        profile.name = format!("{}@{}", profile.username, profile.host);
+    }
+
+    runtime
+        .sessions
+        .connect(app, session_id, profile, cols, rows)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn respond_host_key_verify(
     runtime: State<'_, AppRuntime>,
     request_id: String,
@@ -598,6 +629,7 @@ pub fn run() {
             save_tab_groups,
             check_app_update,
             ssh_connect,
+            ssh_connect_ephemeral,
             respond_host_key_verify,
             ssh_disconnect,
             ssh_write,
