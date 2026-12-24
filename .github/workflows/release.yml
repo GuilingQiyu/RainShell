@@ -11,11 +11,15 @@ on:
         required: true
         default: "v0.3.1"
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
 jobs:
-  changelog:
+  prepare:
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
@@ -37,33 +41,49 @@ jobs:
           node scripts/extract-changelog.mjs "${{ steps.meta.outputs.tag }}" release_notes.md
           cat release_notes.md
 
+      - name: Setup Node.js & build frontend dist once
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Build frontend
+        run: |
+          npm ci --prefer-offline --no-audit --no-fund
+          npm run build
+
       - name: Upload release notes artifact
         uses: actions/upload-artifact@v7
         with:
           name: release-notes
           path: release_notes.md
 
+      - name: Upload prebuilt frontend dist
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-dist
+          path: dist/
+
   build:
-    needs: changelog
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
             label: linux-x86_64
+            cache_key: linux-x64
+            rust_targets: ""
             bundles: deb,rpm,appimage
           - platform: windows-latest
-            target: x86_64-pc-windows-msvc
             label: windows-x86_64
+            cache_key: windows-x64
+            rust_targets: ""
             bundles: msi,nsis
-          - platform: macos-latest
-            target: aarch64-apple-darwin
-            label: macos-aarch64
-            bundles: dmg,app
           - platform: macos-26-intel
-            target: x86_64-apple-darwin
-            label: macos-x86_64
+            label: macos-dual
+            cache_key: macos-x64
+            rust_targets: x86_64-apple-darwin,aarch64-apple-darwin
             bundles: dmg,app
 
     runs-on: ${{ matrix.platform }}
@@ -71,69 +91,83 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
+      - name: Download prebuilt frontend dist
+        uses: actions/download-artifact@v8
         with:
-          node-version: "24"
-          cache: npm
+          name: frontend-dist
+          path: dist
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.rust_targets }}
 
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: release-${{ matrix.label }}
+          shared-key: rust-${{ matrix.cache_key }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install Linux Tauri dependencies
         if: matrix.platform == 'ubuntu-24.04'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev \
             libgtk-3-dev \
             libayatana-appindicator3-dev \
             librsvg2-dev \
-            libssl-dev \
             libxdo-dev \
             patchelf \
-            file \
             rpm
 
-      - name: Install npm dependencies
-        run: npm ci
+      - name: Install Tauri CLI (Node, no scripts)
+        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
 
-      - name: Build Tauri application & bundles (${{ matrix.label }})
+      - name: Build & collect artifacts (${{ matrix.label }})
+        shell: bash
         env:
           NO_STRIP: "true"
           APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
-
-      - name: Collect release artifacts (${{ matrix.label }})
-        shell: bash
+          TAG: ${{ needs.prepare.outputs.tag }}
         run: |
+          set -euo pipefail
           mkdir -p artifacts
-          BUNDLE_DIR="src-tauri/target/${{ matrix.target }}/release/bundle"
-          RELEASE_DIR="src-tauri/target/${{ matrix.target }}/release"
-          TAG="${{ needs.changelog.outputs.tag }}"
+          SKIP_FRONT='{"build":{"beforeBuildCommand":""}}'
 
           if [ "${{ matrix.platform }}" = "ubuntu-24.04" ]; then
+            npx tauri build --bundles "${{ matrix.bundles }}" -c "$SKIP_FRONT"
+            BUNDLE_DIR="src-tauri/target/release/bundle"
+            RELEASE_DIR="src-tauri/target/release"
             cp "$BUNDLE_DIR"/deb/*.deb artifacts/ 2>/dev/null || true
             cp "$BUNDLE_DIR"/rpm/*.rpm artifacts/ 2>/dev/null || true
             cp "$BUNDLE_DIR"/appimage/*.AppImage artifacts/ 2>/dev/null || true
             tar -czf "artifacts/RainShell_${TAG}_linux-x86_64.tar.gz" -C "$RELEASE_DIR" rainshell
           elif [ "${{ matrix.platform }}" = "windows-latest" ]; then
+            npx tauri build --bundles "${{ matrix.bundles }}" -c "$SKIP_FRONT"
+            BUNDLE_DIR="src-tauri/target/release/bundle"
+            RELEASE_DIR="src-tauri/target/release"
             cp "$BUNDLE_DIR"/msi/*.msi artifacts/ 2>/dev/null || true
             cp "$BUNDLE_DIR"/nsis/*.exe artifacts/ 2>/dev/null || true
             cp "$RELEASE_DIR/rainshell.exe" "artifacts/RainShell_${TAG}_windows-x86_64-portable.exe"
           else
-            cp "$BUNDLE_DIR"/dmg/*.dmg artifacts/ 2>/dev/null || true
-            if [ -d "$BUNDLE_DIR/macos/RainShell.app" ]; then
-              tar -czf "artifacts/RainShell_${TAG}_${{ matrix.label }}.app.tar.gz" -C "$BUNDLE_DIR/macos" RainShell.app
-            fi
+            # Build both macOS architectures on a single Intel runner to reuse host proc-macro/build.rs
+            # artifacts and avoid the congested macos-latest arm64 queue.
+            for TARGET in x86_64-apple-darwin aarch64-apple-darwin; do
+              if [ "$TARGET" = "x86_64-apple-darwin" ]; then
+                ARCH_LABEL="macos-x86_64"
+              else
+                ARCH_LABEL="macos-aarch64"
+              fi
+              echo "=== Building $ARCH_LABEL ($TARGET) ==="
+              npx tauri build --target "$TARGET" --bundles "${{ matrix.bundles }}" -c "$SKIP_FRONT"
+              BUNDLE_DIR="src-tauri/target/${TARGET}/release/bundle"
+              cp "$BUNDLE_DIR"/dmg/*.dmg artifacts/ 2>/dev/null || true
+              if [ -d "$BUNDLE_DIR/macos/RainShell.app" ]; then
+                tar -czf "artifacts/RainShell_${TAG}_${ARCH_LABEL}.app.tar.gz" -C "$BUNDLE_DIR/macos" RainShell.app
+              fi
+            done
           fi
           ls -lh artifacts/
 
@@ -144,7 +178,7 @@ jobs:
           path: artifacts/*
 
   publish:
-    needs: [changelog, build]
+    needs: [prepare, build]
     runs-on: ubuntu-24.04
     steps:
       - name: Download all artifacts
@@ -156,7 +190,10 @@ jobs:
         run: |
           mkdir -p publish-files
           cp release-assets/release-notes/release_notes.md ./release_notes.md
-          find release-assets -type f ! -name 'release_notes.md' -exec cp {} publish-files/ \;
+          find release-assets -type f \
+            ! -name 'release_notes.md' \
+            ! -path 'release-assets/frontend-dist/*' \
+            -exec cp {} publish-files/ \;
           (cd publish-files && sha256sum * > SHA256SUMS.txt)
           ls -lh publish-files/
           cat publish-files/SHA256SUMS.txt
@@ -166,8 +203,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tag_name: ${{ needs.changelog.outputs.tag }}
-          name: RainShell ${{ needs.changelog.outputs.tag }}
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: RainShell ${{ needs.prepare.outputs.tag }}
           body_path: release_notes.md
           draft: false
           prerelease: false
