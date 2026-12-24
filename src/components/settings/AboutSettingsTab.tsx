@@ -18,7 +18,7 @@ const REPO_URL = "https://github.com/GuilingQiyu/RainShell";
 const RELEASES_URL = `${REPO_URL}/releases`;
 const ISSUES_URL = `${REPO_URL}/issues`;
 const LICENSE_URL = "https://www.gnu.org/licenses/agpl-3.0.html";
-const APP_VERSION = "0.3.0";
+const APP_VERSION = "0.3.1";
 
 export const AboutSettingsTab: React.FC = () => {
   const [checking, setChecking] = useState(false);

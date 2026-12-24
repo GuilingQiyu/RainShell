@@ -1,4 +1,5 @@
 mod archive;
+mod fast_list;
 mod path_utils;
 mod transfer;
 
@@ -135,6 +136,49 @@ pub async fn list_directory(
 ) -> Result<SftpListResult> {
     let session = manager.get(session_id).await?;
     let remembered_cwd = session.sftp_cwd.lock().await.clone();
+    let home_snapshot = session.home_dir.lock().await.clone();
+
+    // Fast path: 1-RTT POSIX directory listing via pooled persistent probe shell.
+    if !session.probe_pool.is_unsupported() {
+        let script = fast_list::build_fast_list_script(
+            requested_path.as_deref(),
+            remembered_cwd.as_deref(),
+            home_snapshot.as_deref(),
+            resolve_symlink,
+        );
+        if let Some(Ok((raw, _rc))) = session
+            .probe_pool
+            .exec(&session.handle, &script, std::time::Duration::from_secs(15))
+            .await
+        {
+            match fast_list::parse_fast_list_output(&raw) {
+                fast_list::FastListOutcome::Success { cwd, entries } => {
+                    if home_snapshot.is_none()
+                        && requested_path
+                            .as_deref()
+                            .map(str::trim)
+                            .unwrap_or("")
+                            .is_empty()
+                    {
+                        *session.home_dir.lock().await = Some(cwd.clone());
+                    }
+                    *session.sftp_cwd.lock().await = Some(cwd.clone());
+                    return Ok(SftpListResult {
+                        cwd,
+                        entries,
+                        fallback_mode: false,
+                        warning: None,
+                    });
+                }
+                fast_list::FastListOutcome::LogicalError(msg) => {
+                    return Err(anyhow!(msg));
+                }
+                fast_list::FastListOutcome::Unsupported => {
+                    // Fall through to standard SFTP
+                }
+            }
+        }
+    }
 
     let sftp_attempt: Result<(String, Vec<RemoteFileEntry>)> = async {
         let mut last_err: Option<anyhow::Error> = None;
@@ -235,23 +279,26 @@ pub async fn remote_file_action(
     path: &str,
     arg: Option<&str>,
 ) -> Result<()> {
-    // Fast path for mkdir / rename using the persistent browse SFTP session
+    // Fast path for mkdir / rename using the persistent browse SFTP session ONLY if already warm;
+    // when the pooled POSIX probe shell is active, skip cold-starting SFTP for single-shot actions.
     if matches!(action, "mkdir" | "rename") {
         if let Ok(session) = manager.get(session_id).await {
-            if let Ok(sftp) = get_or_init_browse_sftp(&session).await {
-                let fast_ok = match action {
-                    "mkdir" => sftp.create_dir(path).await.is_ok(),
-                    "rename" => {
-                        if let Some(target) = arg {
-                            sftp.rename(path, target).await.is_ok()
-                        } else {
-                            false
+            if session.probe_pool.is_unsupported() {
+                if let Ok(sftp) = get_or_init_browse_sftp(&session).await {
+                    let fast_ok = match action {
+                        "mkdir" => sftp.create_dir(path).await.is_ok(),
+                        "rename" => {
+                            if let Some(target) = arg {
+                                sftp.rename(path, target).await.is_ok()
+                            } else {
+                                false
+                            }
                         }
+                        _ => false,
+                    };
+                    if fast_ok {
+                        return Ok(());
                     }
-                    _ => false,
-                };
-                if fast_ok {
-                    return Ok(());
                 }
             }
         }

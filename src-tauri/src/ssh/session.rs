@@ -121,6 +121,8 @@ pub struct ActiveSshSession {
     pub sftp_cwd: Arc<Mutex<Option<String>>>,
     pub home_dir: Arc<Mutex<Option<String>>>,
     pub browse_sftp: Arc<Mutex<Option<Arc<russh_sftp::client::SftpSession>>>>,
+    pub probe_pool: Arc<crate::ssh::probe_shell::ProbeShellPool>,
+    pub icmp_fail_streak: std::sync::atomic::AtomicU32,
     pub cancel_tunnels: Vec<tokio::task::AbortHandle>,
 }
 
@@ -202,6 +204,7 @@ impl SessionManager {
             }
         }
 
+        let probe_pool = Arc::new(crate::ssh::probe_shell::ProbeShellPool::new(4));
         let session = Arc::new(ActiveSshSession {
             id: session_id.clone(),
             profile,
@@ -210,11 +213,37 @@ impl SessionManager {
             sftp_cwd: Arc::new(Mutex::new(None)),
             home_dir: Arc::new(Mutex::new(None)),
             browse_sftp: Arc::new(Mutex::new(None)),
+            probe_pool,
+            icmp_fail_streak: std::sync::atomic::AtomicU32::new(0),
             cancel_tunnels,
         });
 
         let warmup_session = session.clone();
         tokio::spawn(async move {
+            warmup_session
+                .probe_pool
+                .warm_up(&warmup_session.handle, 2)
+                .await;
+            if !warmup_session.probe_pool.is_unsupported()
+                && warmup_session.home_dir.lock().await.is_none()
+            {
+                if let Some(Ok((out, 0))) = warmup_session
+                    .probe_pool
+                    .exec(&warmup_session.handle, "pwd -P", Duration::from_secs(5))
+                    .await
+                {
+                    let home = String::from_utf8_lossy(&out).trim().to_string();
+                    if home.starts_with('/') {
+                        *warmup_session.home_dir.lock().await = Some(home.clone());
+                        let mut cwd = warmup_session.sftp_cwd.lock().await;
+                        if cwd.is_none() {
+                            *cwd = Some(home);
+                        }
+                    }
+                }
+            }
+            // Delay SFTP subsystem warm-up slightly so initial screen probes get full bandwidth
+            tokio::time::sleep(Duration::from_millis(1200)).await;
             let _ = crate::ssh::sftp::warm_up_browse_sftp(&warmup_session).await;
         });
 
@@ -243,6 +272,7 @@ impl SessionManager {
             for abort in &session.cancel_tunnels {
                 abort.abort();
             }
+            session.probe_pool.clear().await;
             *session.browse_sftp.lock().await = None;
             let _ = session.shell_tx.send(ShellInput::Close);
             let _ = session
@@ -269,9 +299,18 @@ impl SessionManager {
             .map_err(|_| anyhow!("Shell channel closed"))
     }
 
-    /// Runs a non-interactive command via an SSH Exec channel and collects stdout.
+    /// Runs a non-interactive command via the persistent pooled probe shell (1 RTT),
+    /// falling back to a one-shot SSH Exec channel when unavailable.
     pub async fn exec_command_bytes(&self, session_id: &str, command: &str) -> Result<Vec<u8>> {
         let session = self.get(session_id).await?;
+        if let Some(Ok((bytes, _rc))) = session
+            .probe_pool
+            .exec(&session.handle, command, Duration::from_secs(20))
+            .await
+        {
+            return Ok(bytes);
+        }
+
         let mut channel = session.handle.channel_open_session().await?;
         channel.exec(true, command).await?;
         let mut output = Vec::new();

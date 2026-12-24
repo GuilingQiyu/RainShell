@@ -10,6 +10,12 @@
   - 新增后端免持久化连接命令 `ssh_connect_ephemeral` 与「临时 SSH 连接」弹窗，支持不写入本地连接列表与 `store.json` 的情况下直接连接主机。
   - 弹窗顶部支持一行式快捷解析（如 `user@host:port`、`ssh -p 2222 -i ~/.ssh/id_ed25519 root@1.2.3.4`、`[ipv6]:2222`），并支持密码/公钥/键盘交互认证与可选代理；在起始页、标题栏及连接管理器工具栏均提供快捷入口，临时会话同样支持断线重连与分屏。
 
+### 性能优化
+- **高 RTT 链路全面提速 (`ssh/probe_shell.rs` + `ssh/sftp/fast_list.rs` + `monitor/metrics/latency.rs` + `SftpPanel.tsx`)**：
+  - **持久非交互探针通道池 (`ProbeShellPool`)**：复用长驻 `/bin/sh -s` 通道执行监控探针、进程/网络诊断、远端命令历史与文件操作，省去每次 `channel_open_session` 的额外 1 RTT 开销（将面板刷新从 2 RTT 压降至 1 RTT），并支持非 POSIX 远端无感回退。
+  - **1-RTT 高速目录列举 (`fast_list.rs`)**：POSIX 远端优先使用 GNU `find -maxdepth 1 -printf`（回退 Python3 `os.scandir` / `ls -la`）NUL 分隔单次往返拉取完整目录元数据，并正确识别指向目录的符号链接，消除 `russh-sftp` 在高 RTT 下多轮串行 `OPENDIR`/`READDIR`/`CLOSE` 导致的数秒卡顿。
+  - **目录树祖先并行展开 & 延迟探测退避**：`SftpPanel` 祖先路径展开改为 `Promise.all` 并行加载并加入防乱序请求序号保护；延迟探测在持久探针通道上直接执行 1-RTT 回显测速，并为禁 Ping 主机增加 ICMP 自动退避。
+
 ### 问题修复
 - **修复终端内链接点击无法跳转 (`terminalRegistry.ts` + `TerminalContextMenu.tsx`)**：
   - 为 `WebLinksAddon` 与 xterm OSC 8 `linkHandler` 绑定安全外部链接回调（严格校验 `http:` / `https:` / `mailto:` 协议），改用 `@tauri-apps/plugin-opener` 拉起系统默认浏览器，替代在 Tauri 单窗口 WebView 下失效的 `window.open()`。
@@ -124,6 +130,12 @@
   - **打包上传 / 打包下载 (`.tar.gz`)**：引入纯 Rust `tar` + `flate2` 在本地临时打包上传（支持勾选上传后远端自动解压并清理压缩包），并支持通过 SSH Exec 管道流式 `tar -czf -` 打包下载远端目录或文件（远端零临时磁盘占用）。
 - **统一应用内模态对话框 (`DialogProvider.tsx`)**：全面替换全部原生 `window.prompt` 与 `window.confirm` 弹窗（新建文件夹、新建文件、重命名、权限修改、删除确认、命令分组、结束进程等），统一深浅色主题风格与快捷键交互。
 - **GNU AGPL-3.0 许可证**：新增 [LICENSE](LICENSE) 文件，正式采用 **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)**，并在侧边栏底部与起始页提供可点击的官方许可链接；清理旧版中的多余宣传性表述。
+
+### 性能优化
+- **高 RTT 链路全面提速 (`ssh/probe_shell.rs` + `ssh/sftp/fast_list.rs` + `monitor/metrics/latency.rs` + `SftpPanel.tsx`)**：
+  - **持久非交互探针通道池 (`ProbeShellPool`)**：复用长驻 `/bin/sh -s` 通道执行监控探针、进程/网络诊断、远端命令历史与文件操作，省去每次 `channel_open_session` 的额外 1 RTT 开销（将面板刷新从 2 RTT 压降至 1 RTT），并支持非 POSIX 远端无感回退。
+  - **1-RTT 高速目录列举 (`fast_list.rs`)**：POSIX 远端优先使用 GNU `find -maxdepth 1 -printf`（回退 Python3 `os.scandir` / `ls -la`）NUL 分隔单次往返拉取完整目录元数据，并正确识别指向目录的符号链接，消除 `russh-sftp` 在高 RTT 下多轮串行 `OPENDIR`/`READDIR`/`CLOSE` 导致的数秒卡顿。
+  - **目录树祖先并行展开 & 延迟探测退避**：`SftpPanel` 祖先路径展开改为 `Promise.all` 并行加载并加入防乱序请求序号保护；延迟探测在持久探针通道上直接执行 1-RTT 回显测速，并为禁 Ping 主机增加 ICMP 自动退避。
 
 ### 问题修复与监控优化
 - **修复左侧网络流量图与本机延迟图始终为底边直线问题**：

@@ -122,6 +122,7 @@ export const SftpPanel: React.FC<Props> = ({
   const dirCacheRef = useRef<Map<string, SftpListResult>>(new Map());
   const prevCwdRef = useRef<string>("/");
   const lastSyncSeqRef = useRef<number>(0);
+  const loadReqSeqRef = useRef<number>(0);
 
   useEffect(() => {
     setLocalTreeWidth(treeWidth);
@@ -201,11 +202,17 @@ export const SftpPanel: React.FC<Props> = ({
         }
       }
 
+      const seq = ++loadReqSeqRef.current;
       setLoading(true);
       if (!silentOnError) setError(null);
       try {
         const res = await api.sftpListDir(sessionId, targetPath, resolveSymlink);
         dirCacheRef.current.set(res.cwd, res);
+        setTreeChildrenByPath((prev) => ({
+          ...prev,
+          [res.cwd]: sortDirsAlpha(res.entries),
+        }));
+        if (seq !== loadReqSeqRef.current) return;
         setCwd((prev) => {
           if (prev && prev !== res.cwd) prevCwdRef.current = prev;
           return res.cwd;
@@ -214,17 +221,13 @@ export const SftpPanel: React.FC<Props> = ({
         setEntries(res.entries);
         setWarning(res.warning ?? null);
         setError(null);
-        setTreeChildrenByPath((prev) => ({
-          ...prev,
-          [res.cwd]: sortDirsAlpha(res.entries),
-        }));
         setVisitedPaths((prev) =>
           [res.cwd, ...prev.filter((p) => p !== res.cwd)].slice(0, 40)
         );
       } catch (e) {
-        if (!silentOnError) setError(String(e));
+        if (seq === loadReqSeqRef.current && !silentOnError) setError(String(e));
       } finally {
-        setLoading(false);
+        if (seq === loadReqSeqRef.current) setLoading(false);
       }
     },
     [sessionId]
@@ -245,18 +248,10 @@ export const SftpPanel: React.FC<Props> = ({
       for (const a of ancestors) next.add(a);
       return next;
     });
-    let cancelled = false;
-    (async () => {
-      for (const anc of ancestors) {
-        if (cancelled) break;
-        if (!dirCacheRef.current.has(anc)) {
-          await fetchTreeDirOnly(anc);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+    const missing = ancestors.filter((anc) => !dirCacheRef.current.has(anc));
+    if (missing.length > 0) {
+      Promise.all(missing.map((anc) => fetchTreeDirOnly(anc))).catch(() => {});
+    }
   }, [connected, showTree, cwd, fetchTreeDirOnly]);
 
   // Follow terminal `cd` changes when enabled

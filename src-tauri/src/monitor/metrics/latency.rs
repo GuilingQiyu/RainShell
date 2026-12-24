@@ -6,6 +6,9 @@ use tokio::net::TcpStream;
 use tokio::process::Command;
 
 async fn measure_ssh_rtt(session: &ActiveSshSession) -> Option<f64> {
+    if let Some(ms) = session.probe_pool.ping_rtt(&session.handle).await {
+        return Some(ms);
+    }
     let start = Instant::now();
     let res = tokio::time::timeout(Duration::from_secs(3), async {
         if let Ok(ch) = session.handle.channel_open_session().await {
@@ -86,23 +89,41 @@ pub async fn measure_session_latency(session: &ActiveSshSession) -> (Option<f64>
         }
     }
 
+    // Back off local ICMP ping when the remote drops ICMP; re-probe once every 30 cycles.
+    let streak = session
+        .icmp_fail_streak
+        .load(std::sync::atomic::Ordering::Relaxed);
+    let skip_icmp = streak >= 2 && streak < 32;
+    if skip_icmp {
+        session
+            .icmp_fail_streak
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if let Some(ms) = measure_ssh_rtt(session).await {
+            return (Some(ms), "SSH".into());
+        }
+        return (None, "Timeout".into());
+    }
+
     let mut ping_cmd = Command::new("ping");
     crate::platform::configure_tokio_command(&mut ping_cmd);
     if cfg!(target_os = "windows") {
-        ping_cmd.args(["-n", "1", "-w", "2000", host]);
+        ping_cmd.args(["-n", "1", "-w", "1000", host]);
     } else if cfg!(target_os = "macos") {
         // BSD/macOS ping -W expects milliseconds
-        ping_cmd.args(["-c", "1", "-W", "2000", host]);
+        ping_cmd.args(["-c", "1", "-W", "1000", host]);
     } else {
-        ping_cmd.args(["-c", "1", "-W", "2", host]);
+        ping_cmd.args(["-c", "1", "-W", "1", host]);
     }
 
-    let ping_out = tokio::time::timeout(Duration::from_secs(3), ping_cmd.output()).await;
+    let ping_out = tokio::time::timeout(Duration::from_millis(1600), ping_cmd.output()).await;
 
     if let Ok(Ok(output)) = ping_out {
         if output.status.success() {
             let stdout = String::from_utf8_lossy(&output.stdout);
             if let Some(rounded) = parse_ping_rtt_ms(&stdout) {
+                session
+                    .icmp_fail_streak
+                    .store(0, std::sync::atomic::Ordering::Relaxed);
                 let is_public = resolved_ips.iter().any(|ip| !is_private_or_special_ip(*ip));
                 if is_public && rounded < 1.0 {
                     if let Some(ssh_ms) = measure_ssh_rtt(session).await {
@@ -114,6 +135,16 @@ pub async fn measure_session_latency(session: &ActiveSshSession) -> (Option<f64>
                 return (Some(rounded), "ICMP".into());
             }
         }
+    }
+
+    if streak >= 32 {
+        session
+            .icmp_fail_streak
+            .store(2, std::sync::atomic::Ordering::Relaxed);
+    } else {
+        session
+            .icmp_fail_streak
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     // Prefer SSH channel RTT over raw TCP handshake so local transparent TUN proxies don't spoof 0.5ms
