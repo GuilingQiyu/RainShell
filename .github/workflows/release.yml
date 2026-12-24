@@ -61,7 +61,7 @@ jobs:
             target: aarch64-apple-darwin
             label: macos-aarch64
             bundles: dmg,app
-          - platform: macos-latest
+          - platform: macos-26-intel
             target: x86_64-apple-darwin
             label: macos-x86_64
             bundles: dmg,app
