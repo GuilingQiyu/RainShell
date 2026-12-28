@@ -145,6 +145,7 @@ impl SessionManager {
             keepalive_interval: Some(std::time::Duration::from_secs(
                 profile.advanced.keepalive_interval_secs.max(10),
             )),
+            keepalive_max: profile.advanced.keepalive_max.unwrap_or(3).max(1),
             ..Default::default()
         });
 
@@ -174,34 +175,108 @@ impl SessionManager {
 
         authenticate(&mut handle, &profile).await?;
 
-        // Open interactive PTY shell channel
-        let channel = handle.channel_open_session().await?;
-        channel
-            .request_pty(false, "xterm-256color", cols, rows, 0, 0, &[])
-            .await?;
-        channel.request_shell(false).await?;
-
-        if !profile.advanced.startup_command.trim().is_empty() {
-            let cmd = format!("{}\n", profile.advanced.startup_command.trim());
-            channel.data(cmd.as_bytes()).await?;
-        }
-
+        let no_shell = profile.advanced.no_shell;
+        let exit_on_forward_failure = profile.advanced.exit_on_forward_failure;
         let (shell_tx, mut shell_rx) = mpsc::unbounded_channel::<ShellInput>();
-        let sid_clone = session_id.clone();
-        let app_clone = app.clone();
 
-        tokio::spawn(async move {
-            run_shell_loop(channel, &mut shell_rx, app_clone, sid_clone).await;
-        });
+        let interactive_channel = if no_shell {
+            None
+        } else {
+            let channel = handle.channel_open_session().await?;
+            channel
+                .request_pty(false, "xterm-256color", cols, rows, 0, 0, &[])
+                .await?;
+            channel.request_shell(false).await?;
+
+            if !profile.advanced.startup_command.trim().is_empty() {
+                let cmd = format!("{}\n", profile.advanced.startup_command.trim());
+                channel.data(cmd.as_bytes()).await?;
+            }
+            Some(channel)
+        };
 
         let shared_handle = Arc::new(handle);
         let mut cancel_tunnels = Vec::new();
+        let mut active_forward_lines = Vec::new();
+        let mut forward_warnings = Vec::new();
         for rule in &profile.tunnels {
             if rule.enabled {
-                if let Ok(abort_handle) = spawn_tunnel(shared_handle.clone(), rule.clone()).await {
-                    cancel_tunnels.push(abort_handle);
+                match spawn_tunnel(shared_handle.clone(), rule.clone()).await {
+                    Ok(abort_handle) => {
+                        cancel_tunnels.push(abort_handle);
+                        if rule.tunnel_type == "dynamic" {
+                            active_forward_lines.push(format!(
+                                "  -D {}:{} (本机 SOCKS5 动态代理 → 经由远端访问)",
+                                rule.bind_host, rule.bind_port
+                            ));
+                        } else {
+                            active_forward_lines.push(format!(
+                                "  -L {}:{} → {}:{} (本机监听 → 远端目标)",
+                                rule.bind_host, rule.bind_port, rule.target_host, rule.target_port
+                            ));
+                        }
+                    }
+                    Err(err) => {
+                        let msg = format!(
+                            "SSH 端口转发绑定失败 ({}:{}): {}",
+                            rule.bind_host, rule.bind_port, err
+                        );
+                        if exit_on_forward_failure {
+                            for abort in &cancel_tunnels {
+                                abort.abort();
+                            }
+                            let _ = shared_handle
+                                .disconnect(Disconnect::ByApplication, "forward failed", "en")
+                                .await;
+                            return Err(anyhow!(msg));
+                        }
+                        forward_warnings.push(msg);
+                    }
                 }
             }
+        }
+
+        let sid_clone = session_id.clone();
+        let app_clone = app.clone();
+        if let Some(channel) = interactive_channel {
+            if !forward_warnings.is_empty() {
+                let event_name = format!("ssh-output-{session_id}");
+                for warn in &forward_warnings {
+                    let _ = app.emit(&event_name, format!("\r\n\x1b[33m[RainShell] {warn}\x1b[0m\r\n"));
+                }
+            }
+            tokio::spawn(async move {
+                run_shell_loop(channel, &mut shell_rx, app_clone, sid_clone).await;
+            });
+        } else {
+            let event_name = format!("ssh-output-{session_id}");
+            let close_event = format!("ssh-closed-{session_id}");
+            let mut banner = format!(
+                "\r\n\x1b[32m[RainShell]\x1b[0m 已建立仅 SSH 端口转发会话 (-N)：{}@{}:{}\r\n",
+                profile.username, profile.host, profile.port
+            );
+            if active_forward_lines.is_empty() {
+                banner.push_str("\x1b[33m  当前未启用任何端口转发规则。\x1b[0m\r\n");
+            } else {
+                banner.push_str("已启用的端口转发规则：\r\n");
+                for line in &active_forward_lines {
+                    banner.push_str(&format!("\x1b[36m{line}\x1b[0m\r\n"));
+                }
+            }
+            for warn in &forward_warnings {
+                banner.push_str(&format!("\x1b[33m[警告] {warn}\x1b[0m\r\n"));
+            }
+            banner.push_str("\x1b[90m提示：此会话未开启远端 Shell (-N)，关闭标签页将自动断开并释放本地监听端口。\x1b[0m\r\n");
+            let _ = app.emit(&event_name, banner);
+
+            tokio::spawn(async move {
+                while let Some(input) = shell_rx.recv().await {
+                    if matches!(input, ShellInput::Close) {
+                        break;
+                    }
+                }
+                let _ = app_clone.emit(&close_event, true);
+            });
         }
 
         let probe_pool = Arc::new(crate::ssh::probe_shell::ProbeShellPool::new(4));
@@ -218,34 +293,36 @@ impl SessionManager {
             cancel_tunnels,
         });
 
-        let warmup_session = session.clone();
-        tokio::spawn(async move {
-            warmup_session
-                .probe_pool
-                .warm_up(&warmup_session.handle, 2)
-                .await;
-            if !warmup_session.probe_pool.is_unsupported()
-                && warmup_session.home_dir.lock().await.is_none()
-            {
-                if let Some(Ok((out, 0))) = warmup_session
+        if !no_shell {
+            let warmup_session = session.clone();
+            tokio::spawn(async move {
+                warmup_session
                     .probe_pool
-                    .exec(&warmup_session.handle, "pwd -P", Duration::from_secs(5))
-                    .await
+                    .warm_up(&warmup_session.handle, 2)
+                    .await;
+                if !warmup_session.probe_pool.is_unsupported()
+                    && warmup_session.home_dir.lock().await.is_none()
                 {
-                    let home = String::from_utf8_lossy(&out).trim().to_string();
-                    if home.starts_with('/') {
-                        *warmup_session.home_dir.lock().await = Some(home.clone());
-                        let mut cwd = warmup_session.sftp_cwd.lock().await;
-                        if cwd.is_none() {
-                            *cwd = Some(home);
+                    if let Some(Ok((out, 0))) = warmup_session
+                        .probe_pool
+                        .exec(&warmup_session.handle, "pwd -P", Duration::from_secs(5))
+                        .await
+                    {
+                        let home = String::from_utf8_lossy(&out).trim().to_string();
+                        if home.starts_with('/') {
+                            *warmup_session.home_dir.lock().await = Some(home.clone());
+                            let mut cwd = warmup_session.sftp_cwd.lock().await;
+                            if cwd.is_none() {
+                                *cwd = Some(home);
+                            }
                         }
                     }
                 }
-            }
-            // Delay SFTP subsystem warm-up slightly so initial screen probes get full bandwidth
-            tokio::time::sleep(Duration::from_millis(1200)).await;
-            let _ = crate::ssh::sftp::warm_up_browse_sftp(&warmup_session).await;
-        });
+                // Delay SFTP subsystem warm-up slightly so initial screen probes get full bandwidth
+                tokio::time::sleep(Duration::from_millis(1200)).await;
+                let _ = crate::ssh::sftp::warm_up_browse_sftp(&warmup_session).await;
+            });
+        }
 
         self.sessions.lock().await.insert(session_id, session);
         Ok(())

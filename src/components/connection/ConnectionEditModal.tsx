@@ -58,7 +58,7 @@ export const ConnectionEditModal: React.FC<Props> = ({
   const addTunnelRule = () => {
     const rule: TunnelRule = {
       id: crypto.randomUUID(),
-      name: `隧道 ${editing.tunnels.length + 1}`,
+      name: `转发规则 ${editing.tunnels.length + 1}`,
       tunnelType: "local",
       bindHost: "127.0.0.1",
       bindPort: 8080 + editing.tunnels.length,
@@ -83,12 +83,12 @@ export const ConnectionEditModal: React.FC<Props> = ({
 
             <div className="flex flex-1 overflow-hidden">
               {/* Left nav */}
-              <div className="w-32 border-r border-slate-200 bg-slate-50 p-2 dark:border-slate-700 dark:bg-slate-800/60">
+              <div className="w-36 shrink-0 border-r border-slate-200 bg-slate-50 p-2 dark:border-slate-700 dark:bg-slate-800/60">
                 {[
                   { id: "ssh", label: "SSH 连接" },
                   { id: "advanced", label: "高级" },
                   { id: "proxy", label: "代理服务器" },
-                  { id: "tunnels", label: "隧道" },
+                  { id: "tunnels", label: "SSH 端口转发" },
                 ].map((t) => (
                   <button
                     key={t.id}
@@ -400,25 +400,32 @@ export const ConnectionEditModal: React.FC<Props> = ({
 
                 {editTab === "tunnels" && (
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium">SSH 端口转发隧道列表</span>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-medium text-slate-800 dark:text-slate-100">
+                          SSH 端口转发
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-500">
+                          将本机（客户端）监听端口的流量经由当前 SSH 服务端转发至远端可见目标
+                        </div>
+                      </div>
                       <button
                         onClick={addTunnelRule}
-                        className="rounded bg-sky-600 px-2.5 py-1 text-white hover:bg-sky-700"
+                        className="shrink-0 rounded bg-sky-600 px-2.5 py-1 text-white hover:bg-sky-700"
                       >
                         + 添加规则
                       </button>
                     </div>
                     {editing.tunnels.length === 0 ? (
-                      <div className="rounded border border-dashed border-slate-300 p-6 text-center text-slate-400">
-                        暂无隧道规则
+                      <div className="rounded border border-dashed border-slate-300 p-6 text-center text-slate-400 dark:border-slate-700">
+                        暂无 SSH 端口转发规则
                       </div>
                     ) : (
-                      <div className="space-y-2">
+                      <div className="space-y-2.5">
                         {editing.tunnels.map((rule, idx) => (
                           <div
                             key={rule.id}
-                            className="space-y-1.5 rounded border border-slate-200 p-2 dark:border-slate-700"
+                            className="space-y-2 rounded-lg border border-slate-200 p-2.5 dark:border-slate-700"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <label className="flex items-center gap-1.5">
@@ -455,8 +462,8 @@ export const ConnectionEditModal: React.FC<Props> = ({
                                 }}
                                 className="rounded border border-slate-300 px-1.5 py-0.5 dark:border-slate-600 dark:bg-slate-800"
                               >
-                                <option value="local">本地端口转发</option>
-                                <option value="dynamic">动态 SOCKS5</option>
+                                <option value="local">本地转发 (-L)：本机 → 远端目标</option>
+                                <option value="dynamic">动态代理 (-D)：本机 SOCKS5 → 经由远端访问</option>
                               </select>
                               <button
                                 onClick={() =>
@@ -470,58 +477,83 @@ export const ConnectionEditModal: React.FC<Props> = ({
                                 删除
                               </button>
                             </div>
-                            <div className="grid grid-cols-12 items-center gap-1.5">
-                              <input
-                                value={rule.bindHost}
-                                onChange={(e) => {
-                                  const next = [...editing.tunnels];
-                                  next[idx] = { ...rule, bindHost: e.target.value };
-                                  setEditing({ ...editing, tunnels: next });
-                                }}
-                                placeholder="本地监听地址"
-                                className="col-span-3 rounded border border-slate-300 px-1.5 py-0.5 font-mono dark:border-slate-600 dark:bg-slate-800"
-                              />
-                              <input
-                                type="number"
-                                value={rule.bindPort}
-                                onChange={(e) => {
-                                  const next = [...editing.tunnels];
-                                  next[idx] = { ...rule, bindPort: Number(e.target.value) };
-                                  setEditing({ ...editing, tunnels: next });
-                                }}
-                                placeholder="本地端口"
-                                className="col-span-2 rounded border border-slate-300 px-1.5 py-0.5 font-mono dark:border-slate-600 dark:bg-slate-800"
-                              />
-                              <span className="col-span-1 text-center text-slate-400">→</span>
+                            <div className="grid grid-cols-12 items-end gap-1.5">
+                              <div className="col-span-3">
+                                <label className="mb-0.5 block text-[10px] text-slate-400">
+                                  本机监听地址
+                                </label>
+                                <input
+                                  value={rule.bindHost}
+                                  onChange={(e) => {
+                                    const next = [...editing.tunnels];
+                                    next[idx] = { ...rule, bindHost: e.target.value };
+                                    setEditing({ ...editing, tunnels: next });
+                                  }}
+                                  placeholder="127.0.0.1"
+                                  className="w-full rounded border border-slate-300 px-1.5 py-0.5 font-mono dark:border-slate-600 dark:bg-slate-800"
+                                />
+                              </div>
+                              <div className="col-span-2">
+                                <label className="mb-0.5 block text-[10px] text-slate-400">
+                                  本机端口
+                                </label>
+                                <input
+                                  type="number"
+                                  value={rule.bindPort}
+                                  onChange={(e) => {
+                                    const next = [...editing.tunnels];
+                                    next[idx] = { ...rule, bindPort: Number(e.target.value) };
+                                    setEditing({ ...editing, tunnels: next });
+                                  }}
+                                  placeholder="9091"
+                                  className="w-full rounded border border-slate-300 px-1.5 py-0.5 font-mono dark:border-slate-600 dark:bg-slate-800"
+                                />
+                              </div>
+                              <span className="col-span-1 pb-1 text-center font-bold text-sky-500">→</span>
                               {rule.tunnelType === "dynamic" ? (
-                                <span className="col-span-6 text-slate-400">
-                                  SOCKS5 动态目标由客户端请求指定
-                                </span>
+                                <div className="col-span-6 pb-1 text-[11px] text-slate-400">
+                                  客户端连接本机 SOCKS5 代理，由 SSH 服务端动态转发
+                                </div>
                               ) : (
                                 <>
-                                  <input
-                                    value={rule.targetHost}
-                                    onChange={(e) => {
-                                      const next = [...editing.tunnels];
-                                      next[idx] = { ...rule, targetHost: e.target.value };
-                                      setEditing({ ...editing, tunnels: next });
-                                    }}
-                                    placeholder="目标主机"
-                                    className="col-span-4 rounded border border-slate-300 px-1.5 py-0.5 font-mono dark:border-slate-600 dark:bg-slate-800"
-                                  />
-                                  <input
-                                    type="number"
-                                    value={rule.targetPort}
-                                    onChange={(e) => {
-                                      const next = [...editing.tunnels];
-                                      next[idx] = { ...rule, targetPort: Number(e.target.value) };
-                                      setEditing({ ...editing, tunnels: next });
-                                    }}
-                                    placeholder="目标端口"
-                                    className="col-span-2 rounded border border-slate-300 px-1.5 py-0.5 font-mono dark:border-slate-600 dark:bg-slate-800"
-                                  />
+                                  <div className="col-span-4">
+                                    <label className="mb-0.5 block text-[10px] text-slate-400">
+                                      远端可见目标主机
+                                    </label>
+                                    <input
+                                      value={rule.targetHost}
+                                      onChange={(e) => {
+                                        const next = [...editing.tunnels];
+                                        next[idx] = { ...rule, targetHost: e.target.value };
+                                        setEditing({ ...editing, tunnels: next });
+                                      }}
+                                      placeholder="127.0.0.1（远端自身）"
+                                      className="w-full rounded border border-slate-300 px-1.5 py-0.5 font-mono dark:border-slate-600 dark:bg-slate-800"
+                                    />
+                                  </div>
+                                  <div className="col-span-2">
+                                    <label className="mb-0.5 block text-[10px] text-slate-400">
+                                      远端目标端口
+                                    </label>
+                                    <input
+                                      type="number"
+                                      value={rule.targetPort}
+                                      onChange={(e) => {
+                                        const next = [...editing.tunnels];
+                                        next[idx] = { ...rule, targetPort: Number(e.target.value) };
+                                        setEditing({ ...editing, tunnels: next });
+                                      }}
+                                      placeholder="9091"
+                                      className="w-full rounded border border-slate-300 px-1.5 py-0.5 font-mono dark:border-slate-600 dark:bg-slate-800"
+                                    />
+                                  </div>
                                 </>
                               )}
+                            </div>
+                            <div className="rounded bg-slate-50 px-2 py-1 font-mono text-[10px] text-slate-500 dark:bg-slate-800/70 dark:text-slate-400">
+                              {rule.tunnelType === "dynamic"
+                                ? `本机开启 SOCKS5 代理 ${rule.bindHost || "127.0.0.1"}:${rule.bindPort} → 流量经由 SSH 服务端动态访问外部目标`
+                                : `访问本机 ${rule.bindHost || "127.0.0.1"}:${rule.bindPort} → 经由 SSH 服务端转发至远端 ${rule.targetHost || "127.0.0.1"}:${rule.targetPort}`}
                             </div>
                           </div>
                         ))}

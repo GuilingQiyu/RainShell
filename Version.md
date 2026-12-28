@@ -1,5 +1,21 @@
 # RainShell 版本发布记录 (Version History)
 
+## v0.3.2 (2026-12-28)
+
+### 新增特性与体验优化
+- **SSH 端口转发主客体表述重构 (`ConnectionEditModal.tsx`)**：
+  - 将连接配置中的「隧道」页签统一更名为**「SSH 端口转发」**。
+  - 明确每条转发规则的主客体流向：区分**本地转发 (`-L`)：本机 → 远端目标**与**动态代理 (`-D`)：本机 SOCKS5 → 经由远端访问**，标注「本机监听地址 / 本机端口 → 远端可见目标主机 / 远端目标端口」并在规则卡片底部展示实时流量方向摘要。
+- **临时连接支持完整 OpenSSH 命令行解析与 `-N` 仅转发会话 (`QuickConnectModal.tsx` + `models/connection.rs` + `ssh/session.rs`)**：
+  - 升级临时连接快捷解析器，完整支持解析形如 `ssh -N -L 9091:127.0.0.1:9091 -o ServerAliveInterval=60 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes uscno.glqyu.cn` 的命令（含多条 `-L` / `-D`、IPv6 `[::1]`、`-g`/`GatewayPorts`、`-N` / 组合短参、`-o` 各类选项及跳过无关参数值）；当目标主机/别名匹配已有连接时自动复用其端口与认证默认值（仍以临时会话运行，不修改原配置）。
+  - 后端正式支持 `noShell`（`-N` 仅端口转发模式，免开远端 PTY 并在终端页展示已生效的转发规则与状态提示）、`keepaliveMax`（`ServerAliveCountMax`）与 `exitOnForwardFailure`（`ExitOnForwardFailure=yes`，端口绑定失败立即中止并报错）。
+
+### 构建与发布优化
+- **CI / Release 耗时与额度压缩 (`Cargo.toml` + `release.yml` + `ci.yml`)**：
+  - Release Profile 切换为并行 `ThinLTO` + `codegen-units = 8`；前端 `dist/` 在 `prepare` 阶段仅构建一次并复用；macOS 合并至单台 `macos-26-intel` 构建 `x86_64` 与 `aarch64` 双架构；对齐 `Swatinem/rust-cache@v2` `shared-key` 与 `paths-ignore` / 发版提交防重复触发保护。
+
+---
+
 ## v0.3.1 (2026-12-24)
 
 ### 新增特性与体验优化

@@ -26,6 +26,9 @@ export interface AdvancedConfig {
   backspaceSequence: "del" | "bs";
   deleteSequence: "vt220" | "del";
   keepaliveIntervalSecs: number;
+  keepaliveMax?: number;
+  noShell?: boolean;
+  exitOnForwardFailure?: boolean;
   disableMonitor: boolean;
 }
 

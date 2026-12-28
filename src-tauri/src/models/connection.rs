@@ -53,6 +53,12 @@ pub struct AdvancedConfig {
     pub backspace_sequence: String, // "del" (0x7f) | "bs" (0x08)
     pub delete_sequence: String,    // "vt220" (\x1b[3~) | "del"
     pub keepalive_interval_secs: u64,
+    #[serde(default)]
+    pub keepalive_max: Option<usize>,
+    #[serde(default)]
+    pub no_shell: bool,
+    #[serde(default)]
+    pub exit_on_forward_failure: bool,
     pub disable_monitor: bool,
 }
 
@@ -64,6 +70,9 @@ impl Default for AdvancedConfig {
             backspace_sequence: "del".into(),
             delete_sequence: "vt220".into(),
             keepalive_interval_secs: 30,
+            keepalive_max: None,
+            no_shell: false,
+            exit_on_forward_failure: false,
             disable_monitor: false,
         }
     }

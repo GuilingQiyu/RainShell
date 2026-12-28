@@ -1159,6 +1159,7 @@ export default function App() {
 
       <QuickConnectModal
         open={quickConnectOpen}
+        connections={store.connections}
         onClose={() => setQuickConnectOpen(false)}
         onConnectTemporary={(profile) => handleConnect(profile, { temporary: true })}
       />

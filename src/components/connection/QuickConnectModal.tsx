@@ -1,48 +1,342 @@
 import React, { useEffect, useState } from "react";
-import { X, Zap, ChevronDown, ChevronRight, AlertTriangle } from "lucide-react";
-import type { AuthMethod, ConnectionProfile } from "../../types";
+import {
+  X,
+  Zap,
+  ChevronDown,
+  ChevronRight,
+  AlertTriangle,
+  Plus,
+  Trash2,
+} from "lucide-react";
+import type { AuthMethod, ConnectionProfile, TunnelRule } from "../../types";
 import { api, isTauriEnv } from "../../services/tauriApi";
 
 interface Props {
   open: boolean;
+  connections?: ConnectionProfile[];
   onClose: () => void;
   onConnectTemporary: (profile: ConnectionProfile) => void;
 }
 
-function parseQuickTarget(raw: string): {
+interface ParsedQuickCommand {
   host?: string;
   port?: number;
   username?: string;
   privateKeyPath?: string;
-} {
+  tunnels: TunnelRule[];
+  noShell: boolean;
+  keepaliveIntervalSecs?: number;
+  keepaliveMax?: number;
+  exitOnForwardFailure: boolean;
+}
+
+function splitForwardSpec(spec: string): string[] {
+  const parts: string[] = [];
+  let cur = "";
+  let inBracket = false;
+  for (let i = 0; i < spec.length; i++) {
+    const ch = spec[i];
+    if (ch === "[") {
+      inBracket = true;
+    } else if (ch === "]") {
+      inBracket = false;
+    } else if (ch === ":" && !inBracket) {
+      parts.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  parts.push(cur);
+  return parts;
+}
+
+function parsePort(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const n = Number(raw.trim());
+  return Number.isInteger(n) && n > 0 && n <= 65535 ? n : null;
+}
+
+function normalizeBindHost(raw: string, gatewayPorts: boolean): string {
+  const trimmed = raw.trim().replace(/^\[|\]$/g, "");
+  if (!trimmed || trimmed === "*") {
+    return gatewayPorts ? "0.0.0.0" : "127.0.0.1";
+  }
+  return trimmed;
+}
+
+function parseLocalForwardSpec(
+  spec: string,
+  gatewayPorts: boolean,
+  index: number
+): TunnelRule | null {
+  const parts = splitForwardSpec(spec.trim());
+  if (parts.length === 3) {
+    const bindPort = parsePort(parts[0]);
+    const targetHost = parts[1].trim().replace(/^\[|\]$/g, "");
+    const targetPort = parsePort(parts[2]);
+    if (!bindPort || !targetHost || !targetPort) return null;
+    return {
+      id: `temp-fwd-${index}-${bindPort}-${targetPort}`,
+      name: `本地转发 ${bindPort}→${targetPort}`,
+      tunnelType: "local",
+      bindHost: gatewayPorts ? "0.0.0.0" : "127.0.0.1",
+      bindPort,
+      targetHost,
+      targetPort,
+      enabled: true,
+    };
+  }
+  if (parts.length === 4) {
+    const bindHost = normalizeBindHost(parts[0], true);
+    const bindPort = parsePort(parts[1]);
+    const targetHost = parts[2].trim().replace(/^\[|\]$/g, "");
+    const targetPort = parsePort(parts[3]);
+    if (!bindPort || !targetHost || !targetPort) return null;
+    return {
+      id: `temp-fwd-${index}-${bindPort}-${targetPort}`,
+      name: `本地转发 ${bindPort}→${targetPort}`,
+      tunnelType: "local",
+      bindHost,
+      bindPort,
+      targetHost,
+      targetPort,
+      enabled: true,
+    };
+  }
+  return null;
+}
+
+function parseDynamicForwardSpec(
+  spec: string,
+  gatewayPorts: boolean,
+  index: number
+): TunnelRule | null {
+  const parts = splitForwardSpec(spec.trim());
+  if (parts.length === 1) {
+    const bindPort = parsePort(parts[0]);
+    if (!bindPort) return null;
+    return {
+      id: `temp-dyn-${index}-${bindPort}`,
+      name: `动态 SOCKS5 :${bindPort}`,
+      tunnelType: "dynamic",
+      bindHost: gatewayPorts ? "0.0.0.0" : "127.0.0.1",
+      bindPort,
+      targetHost: "",
+      targetPort: 0,
+      enabled: true,
+    };
+  }
+  if (parts.length === 2) {
+    const bindHost = normalizeBindHost(parts[0], true);
+    const bindPort = parsePort(parts[1]);
+    if (!bindPort) return null;
+    return {
+      id: `temp-dyn-${index}-${bindPort}`,
+      name: `动态 SOCKS5 :${bindPort}`,
+      tunnelType: "dynamic",
+      bindHost,
+      bindPort,
+      targetHost: "",
+      targetPort: 0,
+      enabled: true,
+    };
+  }
+  return null;
+}
+
+function unquoteToken(tok: string): string {
+  if (
+    (tok.startsWith('"') && tok.endsWith('"')) ||
+    (tok.startsWith("'") && tok.endsWith("'"))
+  ) {
+    return tok.slice(1, -1);
+  }
+  return tok;
+}
+
+function parseYesNo(val: string): boolean {
+  const lower = val.trim().toLowerCase();
+  return lower === "yes" || lower === "true" || lower === "1";
+}
+
+// OpenSSH single-letter flags that consume a following argument
+const VALUE_FLAGS = new Set([
+  "b",
+  "B",
+  "c",
+  "D",
+  "E",
+  "e",
+  "F",
+  "I",
+  "i",
+  "J",
+  "L",
+  "l",
+  "m",
+  "O",
+  "o",
+  "p",
+  "P",
+  "Q",
+  "R",
+  "S",
+  "W",
+  "w",
+]);
+
+export function parseQuickTarget(raw: string): ParsedQuickCommand {
   let text = raw.trim();
-  if (!text) return {};
+  const empty: ParsedQuickCommand = {
+    tunnels: [],
+    noShell: false,
+    exitOnForwardFailure: false,
+  };
+  if (!text) return empty;
 
   let port: number | undefined;
   let username: string | undefined;
   let privateKeyPath: string | undefined;
+  let noShell = false;
+  let gatewayPorts = false;
+  let keepaliveIntervalSecs: number | undefined;
+  let keepaliveMax: number | undefined;
+  let exitOnForwardFailure = false;
+  const rawLocalForwards: string[] = [];
+  const rawDynamicForwards: string[] = [];
 
-  if (/^ssh\s+/i.test(text)) {
-    text = text.replace(/^ssh\s+/i, "").trim();
+  if (/^ssh(?:\.exe)?\s+/i.test(text)) {
+    text = text.replace(/^ssh(?:\.exe)?\s+/i, "").trim();
     const tokens = text.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? [];
     let targetToken = "";
+    let afterDoubleDash = false;
+
+    const applyOption = (optRaw: string) => {
+      const cleaned = optRaw.trim();
+      const eqIdx = cleaned.indexOf("=");
+      let key = "";
+      let val = "";
+      if (eqIdx > 0) {
+        key = cleaned.slice(0, eqIdx).trim().toLowerCase();
+        val = cleaned.slice(eqIdx + 1).trim();
+      } else {
+        const spIdx = cleaned.search(/\s+/);
+        if (spIdx > 0) {
+          key = cleaned.slice(0, spIdx).trim().toLowerCase();
+          val = cleaned.slice(spIdx).trim();
+        }
+      }
+      if (!key) return;
+      if (key === "serveraliveinterval") {
+        const secs = Number(val);
+        if (Number.isFinite(secs) && secs > 0) keepaliveIntervalSecs = Math.round(secs);
+      } else if (key === "serveralivecountmax") {
+        const cnt = Number(val);
+        if (Number.isFinite(cnt) && cnt > 0) keepaliveMax = Math.round(cnt);
+      } else if (key === "exitonforwardfailure") {
+        exitOnForwardFailure = parseYesNo(val);
+      } else if (key === "port") {
+        const p = parsePort(val);
+        if (p) port = p;
+      } else if (key === "user" && val) {
+        username = val;
+      } else if (key === "identityfile" && val) {
+        privateKeyPath = val;
+      } else if (key === "gatewayports") {
+        gatewayPorts = parseYesNo(val);
+      } else if (key === "localforward" && val) {
+        const lfParts = val.split(/\s+/).filter(Boolean);
+        if (lfParts.length === 2) {
+          rawLocalForwards.push(`${lfParts[0]}:${lfParts[1]}`);
+        }
+      } else if (key === "dynamicforward" && val) {
+        rawDynamicForwards.push(val);
+      }
+    };
+
+    const handleFlagValue = (flag: string, val: string) => {
+      if (flag === "p" || flag === "P") {
+        const p = parsePort(val);
+        if (p) port = p;
+      } else if (flag === "l") {
+        if (val) username = val;
+      } else if (flag === "i") {
+        if (val) privateKeyPath = val;
+      } else if (flag === "L") {
+        if (val) rawLocalForwards.push(val);
+      } else if (flag === "D") {
+        if (val) rawDynamicForwards.push(val);
+      } else if (flag === "o") {
+        applyOption(val);
+      }
+    };
+
     for (let i = 0; i < tokens.length; i++) {
-      const tok = tokens[i].replace(/^["']|["']$/g, "");
-      if ((tok === "-p" || tok === "-P") && i + 1 < tokens.length) {
-        const p = Number(tokens[++i].replace(/^["']|["']$/g, ""));
-        if (Number.isFinite(p) && p > 0 && p <= 65535) port = p;
-      } else if (tok === "-l" && i + 1 < tokens.length) {
-        username = tokens[++i].replace(/^["']|["']$/g, "");
-      } else if (tok === "-i" && i + 1 < tokens.length) {
-        privateKeyPath = tokens[++i].replace(/^["']|["']$/g, "");
-      } else if (!tok.startsWith("-") && !targetToken) {
+      const tok = unquoteToken(tokens[i]);
+      if (afterDoubleDash) {
+        if (!targetToken) targetToken = tok;
+        continue;
+      }
+      if (tok === "--") {
+        afterDoubleDash = true;
+        continue;
+      }
+      if (tok.startsWith("-") && tok.length >= 2) {
+        const first = tok[1];
+        if (VALUE_FLAGS.has(first)) {
+          const attached = tok.slice(2);
+          if (attached) {
+            handleFlagValue(first, unquoteToken(attached));
+          } else if (i + 1 < tokens.length) {
+            handleFlagValue(first, unquoteToken(tokens[++i]));
+          }
+        } else {
+          // Combined short boolean flags like -N, -Nf, -NT, -g
+          for (let j = 1; j < tok.length; j++) {
+            const ch = tok[j];
+            if (ch === "N") noShell = true;
+            else if (ch === "g") gatewayPorts = true;
+            else if (VALUE_FLAGS.has(ch)) {
+              const rest = tok.slice(j + 1);
+              if (rest) {
+                handleFlagValue(ch, unquoteToken(rest));
+              } else if (i + 1 < tokens.length) {
+                handleFlagValue(ch, unquoteToken(tokens[++i]));
+              }
+              break;
+            }
+          }
+        }
+      } else if (!targetToken) {
         targetToken = tok;
       }
     }
     text = targetToken;
   }
 
-  if (!text) return { port, username, privateKeyPath };
+  const tunnels: TunnelRule[] = [];
+  rawLocalForwards.forEach((spec, idx) => {
+    const rule = parseLocalForwardSpec(spec, gatewayPorts, idx + 1);
+    if (rule) tunnels.push(rule);
+  });
+  rawDynamicForwards.forEach((spec, idx) => {
+    const rule = parseDynamicForwardSpec(spec, gatewayPorts, idx + 1);
+    if (rule) tunnels.push(rule);
+  });
+
+  if (!text) {
+    return {
+      port,
+      username,
+      privateKeyPath,
+      tunnels,
+      noShell,
+      keepaliveIntervalSecs,
+      keepaliveMax,
+      exitOnForwardFailure,
+    };
+  }
 
   if (text.includes("@")) {
     const atIdx = text.lastIndexOf("@");
@@ -56,26 +350,37 @@ function parseQuickTarget(raw: string): {
   if (ipv6Match) {
     host = ipv6Match[1];
     if (ipv6Match[2]) {
-      const p = Number(ipv6Match[2]);
-      if (Number.isFinite(p) && p > 0 && p <= 65535) port = p;
+      const p = parsePort(ipv6Match[2]);
+      if (p) port = p;
     }
   } else {
     const colonCount = (text.match(/:/g) ?? []).length;
     if (colonCount === 1) {
       const [h, pStr] = text.split(":");
-      const p = Number(pStr);
-      if (h && Number.isFinite(p) && p > 0 && p <= 65535) {
+      const p = parsePort(pStr);
+      if (h && p) {
         host = h;
         port = p;
       }
     }
   }
 
-  return { host: host || undefined, port, username, privateKeyPath };
+  return {
+    host: host || undefined,
+    port,
+    username,
+    privateKeyPath,
+    tunnels,
+    noShell,
+    keepaliveIntervalSecs,
+    keepaliveMax,
+    exitOnForwardFailure,
+  };
 }
 
 export const QuickConnectModal: React.FC<Props> = ({
   open,
+  connections = [],
   onClose,
   onConnectTemporary,
 }) => {
@@ -87,6 +392,13 @@ export const QuickConnectModal: React.FC<Props> = ({
   const [password, setPassword] = useState("");
   const [privateKeyPath, setPrivateKeyPath] = useState("");
   const [privateKeyPassphrase, setPrivateKeyPassphrase] = useState("");
+  const [tunnels, setTunnels] = useState<TunnelRule[]>([]);
+  const [showForwards, setShowForwards] = useState(false);
+  const [noShell, setNoShell] = useState(false);
+  const [keepaliveIntervalSecs, setKeepaliveIntervalSecs] = useState(30);
+  const [keepaliveMax, setKeepaliveMax] = useState<number | undefined>(undefined);
+  const [exitOnForwardFailure, setExitOnForwardFailure] = useState(false);
+  const [matchedSavedName, setMatchedSavedName] = useState<string | null>(null);
   const [showProxy, setShowProxy] = useState(false);
   const [proxyEnabled, setProxyEnabled] = useState(false);
   const [proxyType, setProxyType] = useState<"http" | "socks5">("socks5");
@@ -107,13 +419,82 @@ export const QuickConnectModal: React.FC<Props> = ({
   const applyQuickInput = (value: string) => {
     setQuickInput(value);
     const parsed = parseQuickTarget(value);
-    if (parsed.host) setHost(parsed.host);
-    if (parsed.port) setPort(parsed.port);
-    if (parsed.username) setUsername(parsed.username);
-    if (parsed.privateKeyPath) {
-      setPrivateKeyPath(parsed.privateKeyPath);
-      setAuthMethod("public_key");
+
+    // If the command refers to a host/alias already in saved connections, prefill defaults
+    // (still connects purely as an ephemeral session without modifying saved profiles)
+    const matched = parsed.host
+      ? connections.find(
+          (c) =>
+            c.host.toLowerCase() === parsed.host!.toLowerCase() ||
+            c.name.toLowerCase() === parsed.host!.toLowerCase()
+        )
+      : undefined;
+
+    if (matched) {
+      setMatchedSavedName(matched.name || matched.host);
+      setHost(matched.host);
+      setPort(parsed.port ?? matched.port);
+      setUsername(parsed.username ?? matched.username);
+      if (parsed.privateKeyPath) {
+        setPrivateKeyPath(parsed.privateKeyPath);
+        setAuthMethod("public_key");
+      } else {
+        setAuthMethod(matched.authMethod);
+        setPassword(matched.password ?? "");
+        setPrivateKeyPath(matched.privateKeyPath ?? "");
+        setPrivateKeyPassphrase(matched.privateKeyPassphrase ?? "");
+      }
+      if (matched.proxy?.enabled) {
+        setProxyEnabled(true);
+        setProxyType(matched.proxy.proxyType);
+        setProxyHost(matched.proxy.host);
+        setProxyPort(matched.proxy.port);
+        setProxyUsername(matched.proxy.username ?? "");
+        setProxyPassword(matched.proxy.password ?? "");
+      }
+    } else {
+      setMatchedSavedName(null);
+      if (parsed.host) setHost(parsed.host);
+      if (parsed.port) setPort(parsed.port);
+      if (parsed.username) setUsername(parsed.username);
+      if (parsed.privateKeyPath) {
+        setPrivateKeyPath(parsed.privateKeyPath);
+        setAuthMethod("public_key");
+      }
     }
+
+    setNoShell(parsed.noShell);
+    setExitOnForwardFailure(parsed.exitOnForwardFailure);
+    if (parsed.keepaliveIntervalSecs !== undefined) {
+      setKeepaliveIntervalSecs(parsed.keepaliveIntervalSecs);
+    } else if (!value.trim()) {
+      setKeepaliveIntervalSecs(30);
+    }
+    setKeepaliveMax(parsed.keepaliveMax);
+
+    if (parsed.tunnels.length > 0) {
+      setTunnels(parsed.tunnels);
+      setShowForwards(true);
+    } else if (/^ssh(?:\.exe)?\s+/i.test(value.trim()) || !value.trim()) {
+      setTunnels([]);
+    }
+  };
+
+  const addForwardRule = () => {
+    setTunnels((prev) => [
+      ...prev,
+      {
+        id: `temp-fwd-${crypto.randomUUID()}`,
+        name: `转发规则 ${prev.length + 1}`,
+        tunnelType: "local",
+        bindHost: "127.0.0.1",
+        bindPort: 9091 + prev.length,
+        targetHost: "127.0.0.1",
+        targetPort: 9091 + prev.length,
+        enabled: true,
+      },
+    ]);
+    setShowForwards(true);
   };
 
   const handleSubmit = (e?: React.FormEvent) => {
@@ -155,14 +536,17 @@ export const QuickConnectModal: React.FC<Props> = ({
         username: proxyUsername.trim() || undefined,
         password: proxyPassword || undefined,
       },
-      tunnels: [],
+      tunnels,
       advanced: {
         charset: "UTF-8",
         startupCommand: "",
         backspaceSequence: "del",
         deleteSequence: "vt220",
-        keepaliveIntervalSecs: 30,
-        disableMonitor: false,
+        keepaliveIntervalSecs: Math.max(10, keepaliveIntervalSecs || 30),
+        keepaliveMax,
+        noShell,
+        exitOnForwardFailure,
+        disableMonitor: noShell,
       },
     };
 
@@ -180,7 +564,7 @@ export const QuickConnectModal: React.FC<Props> = ({
       <form
         onSubmit={handleSubmit}
         onMouseDown={(e) => e.stopPropagation()}
-        className="flex max-h-[90vh] w-[520px] max-w-[94vw] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+        className="flex max-h-[90vh] w-[580px] max-w-[95vw] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
       >
         <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-800">
           <div className="flex items-center gap-2">
@@ -206,15 +590,20 @@ export const QuickConnectModal: React.FC<Props> = ({
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-slate-500">
-              快捷解析（可选）
+              快捷解析（支持完整 ssh 命令，含 -L / -D / -N / -o / -p / -i）
             </label>
             <input
               autoFocus
               value={quickInput}
               onChange={(e) => applyQuickInput(e.target.value)}
-              placeholder="例如：root@192.168.1.10:2222 或 ssh -p 2222 -i ~/.ssh/id_ed25519 user@host"
+              placeholder="如：ssh -N -L 9091:127.0.0.1:9091 -o ServerAliveInterval=60 user@host"
               className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono outline-none focus:border-sky-500 dark:border-slate-600 dark:bg-slate-800"
             />
+            {matchedSavedName && (
+              <div className="mt-1 text-[11px] text-emerald-600 dark:text-emerald-400">
+                已自动复用已存连接「{matchedSavedName}」的端口与认证信息（本次仍作为临时会话连接，不会修改原配置）
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-12 gap-2">
@@ -233,7 +622,7 @@ export const QuickConnectModal: React.FC<Props> = ({
                 type="number"
                 value={port}
                 onChange={(e) => setPort(Number(e.target.value) || 22)}
-                className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 font-mono outline-none focus:border-sky-500 dark:border-slate-600 dark:bg-slate-800"
+                className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono outline-none focus:border-sky-500 dark:border-slate-600 dark:bg-slate-800"
               />
             </div>
           </div>
@@ -314,6 +703,189 @@ export const QuickConnectModal: React.FC<Props> = ({
               </div>
             </div>
           )}
+
+          {/* Collapsible SSH Port Forwarding & Session Options */}
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700">
+            <button
+              type="button"
+              onClick={() => setShowForwards((v) => !v)}
+              className="flex w-full items-center justify-between px-3 py-2 text-left text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800/60"
+            >
+              <span className="flex items-center gap-2">
+                <span>SSH 端口转发与保活选项（可选）</span>
+                {tunnels.length > 0 && (
+                  <span className="rounded bg-sky-100 px-1.5 py-0.5 font-mono text-[10px] text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">
+                    {tunnels.length} 条规则
+                  </span>
+                )}
+                {noShell && (
+                  <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">
+                    -N 仅转发
+                  </span>
+                )}
+              </span>
+              {showForwards ? (
+                <ChevronDown className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5" />
+              )}
+            </button>
+            {showForwards && (
+              <div className="space-y-2.5 border-t border-slate-200 p-3 dark:border-slate-700">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                  <label className="flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={noShell}
+                      onChange={(e) => setNoShell(e.target.checked)}
+                    />
+                    <span>仅端口转发，不打开远端 Shell (-N)</span>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={exitOnForwardFailure}
+                      onChange={(e) => setExitOnForwardFailure(e.target.checked)}
+                    />
+                    <span>端口绑定失败时中止连接 (ExitOnForwardFailure)</span>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-12 items-center gap-2">
+                  <label className="col-span-3 text-[11px] text-slate-500">
+                    保活间隔 (秒)
+                  </label>
+                  <input
+                    type="number"
+                    min={10}
+                    value={keepaliveIntervalSecs}
+                    onChange={(e) =>
+                      setKeepaliveIntervalSecs(Math.max(10, Number(e.target.value) || 30))
+                    }
+                    className="col-span-3 rounded border border-slate-300 bg-white px-2 py-1 font-mono dark:border-slate-600 dark:bg-slate-800"
+                  />
+                  <label className="col-span-3 text-right text-[11px] text-slate-500">
+                    最大无响应次数
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={keepaliveMax ?? 3}
+                    onChange={(e) =>
+                      setKeepaliveMax(Math.max(1, Number(e.target.value) || 3))
+                    }
+                    className="col-span-3 rounded border border-slate-300 bg-white px-2 py-1 font-mono dark:border-slate-600 dark:bg-slate-800"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    转发规则（本机监听入口 → 远端可见目标）
+                  </span>
+                  <button
+                    type="button"
+                    onClick={addForwardRule}
+                    className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-0.5 text-[11px] hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-800"
+                  >
+                    <Plus className="h-3 w-3" />
+                    添加规则
+                  </button>
+                </div>
+
+                {tunnels.length > 0 && (
+                  <div className="space-y-2">
+                    {tunnels.map((rule, idx) => (
+                      <div
+                        key={rule.id}
+                        className="space-y-1.5 rounded border border-slate-200 p-2 dark:border-slate-700"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <select
+                            value={rule.tunnelType}
+                            onChange={(e) => {
+                              const next = [...tunnels];
+                              next[idx] = {
+                                ...rule,
+                                tunnelType: e.target.value as "local" | "dynamic",
+                              };
+                              setTunnels(next);
+                            }}
+                            className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] dark:border-slate-600 dark:bg-slate-800"
+                          >
+                            <option value="local">本地转发 (-L)：本机 → 远端目标</option>
+                            <option value="dynamic">动态代理 (-D)：本机 SOCKS5</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTunnels(tunnels.filter((r) => r.id !== rule.id))
+                            }
+                            className="rounded p-0.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                            title="删除规则"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-12 items-center gap-1.5">
+                          <input
+                            value={rule.bindHost}
+                            onChange={(e) => {
+                              const next = [...tunnels];
+                              next[idx] = { ...rule, bindHost: e.target.value };
+                              setTunnels(next);
+                            }}
+                            placeholder="本机监听地址"
+                            className="col-span-3 rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono dark:border-slate-600 dark:bg-slate-800"
+                          />
+                          <input
+                            type="number"
+                            value={rule.bindPort}
+                            onChange={(e) => {
+                              const next = [...tunnels];
+                              next[idx] = { ...rule, bindPort: Number(e.target.value) };
+                              setTunnels(next);
+                            }}
+                            placeholder="本机端口"
+                            className="col-span-2 rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono dark:border-slate-600 dark:bg-slate-800"
+                          />
+                          <span className="col-span-1 text-center font-bold text-sky-500">→</span>
+                          {rule.tunnelType === "dynamic" ? (
+                            <span className="col-span-6 text-[10px] text-slate-400">
+                              经由 SSH 服务端动态访问外部目标
+                            </span>
+                          ) : (
+                            <>
+                              <input
+                                value={rule.targetHost}
+                                onChange={(e) => {
+                                  const next = [...tunnels];
+                                  next[idx] = { ...rule, targetHost: e.target.value };
+                                  setTunnels(next);
+                                }}
+                                placeholder="远端目标主机"
+                                className="col-span-4 rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono dark:border-slate-600 dark:bg-slate-800"
+                              />
+                              <input
+                                type="number"
+                                value={rule.targetPort}
+                                onChange={(e) => {
+                                  const next = [...tunnels];
+                                  next[idx] = { ...rule, targetPort: Number(e.target.value) };
+                                  setTunnels(next);
+                                }}
+                                placeholder="远端端口"
+                                className="col-span-2 rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono dark:border-slate-600 dark:bg-slate-800"
+                              />
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Collapsible optional proxy */}
           <div className="rounded-lg border border-slate-200 dark:border-slate-700">
