@@ -3,6 +3,7 @@ import { Copy, Check, Cpu, Scale, HardDrive, Network, Gauge, Route } from "lucid
 import type { DisplayItemsConfig, ServerMetrics } from "../types";
 import { api, formatBytes } from "../services/tauriApi";
 import { DEFAULT_DISPLAY_ITEMS } from "../themes/presets";
+import { useI18n } from "../i18n";
 
 interface Props {
   metrics: ServerMetrics | null;
@@ -80,6 +81,7 @@ export const MonitorSidebar: React.FC<Props> = ({
   onOpenTracerouteTab,
   onOpenSpeedTest,
 }) => {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const [sortBy, setSortBy] = useState<"cpu" | "mem">("cpu");
   const [selectedNic, setSelectedNic] = useState<string>("");
@@ -124,7 +126,7 @@ export const MonitorSidebar: React.FC<Props> = ({
               className="inline-flex shrink-0 items-center gap-0.5 text-sky-600 hover:underline"
             >
               {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-              {copied ? "已复制" : "复制"}
+              {copied ? t("common.copied") : t("common.copy")}
             </button>
           </div>
 
@@ -133,7 +135,7 @@ export const MonitorSidebar: React.FC<Props> = ({
             onClick={onOpenSystemInfo}
             className="mb-2.5 w-full rounded border border-slate-300 bg-white py-1 text-center font-medium text-slate-700 hover:bg-sky-50 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
           >
-            系统信息
+            {t("monitor.systemInfo")}
           </button>
         </>
       )}
@@ -141,9 +143,9 @@ export const MonitorSidebar: React.FC<Props> = ({
       {/* Uptime & Load */}
       {displayItems.showUptimeLoad && (
         <div className="mb-2 space-y-0.5 text-slate-600 dark:text-slate-400">
-          <div>运行 {metrics?.uptimeText ?? "-"}</div>
+          <div>{t("monitor.uptime")} {metrics?.uptimeText ?? "-"}</div>
           <div className="font-mono">
-            负载{" "}
+            {t("monitor.load")}{" "}
             {metrics
               ? metrics.loadAvg.map((v) => v.toFixed(2)).join(", ")
               : "0.00, 0.00, 0.00"}
@@ -171,7 +173,7 @@ export const MonitorSidebar: React.FC<Props> = ({
               ? [
                   {
                     key: "mem",
-                    label: "内存",
+                    label: t("monitor.mem"),
                     pct: metrics?.memPct ?? 0,
                     right: metrics
                       ? `${(metrics.memUsedMb / 1024).toFixed(1)}G/${(metrics.memTotalMb / 1024).toFixed(1)}G`
@@ -185,7 +187,7 @@ export const MonitorSidebar: React.FC<Props> = ({
               ? [
                   {
                     key: "swap",
-                    label: "交换",
+                    label: t("monitor.swap"),
                     pct: metrics?.swapPct ?? 0,
                     right: metrics
                       ? `${metrics.swapUsedMb.toFixed(0)}M/${(metrics.swapTotalMb / 1024).toFixed(1)}G`
@@ -234,9 +236,9 @@ export const MonitorSidebar: React.FC<Props> = ({
                       </div>
                     )}
                     {displayItems.showGpuVram && (
-                      <div title={`${gpu.name} 显存`}>
+                      <div title={`${gpu.name} ${t("monitor.vram")}`}>
                         <div className="mb-0.5 flex justify-between text-[11px]">
-                          <span className="font-medium">{tag} 显存</span>
+                          <span className="font-medium">{tag} {t("monitor.vram")}</span>
                           <span className="font-mono text-slate-500">
                             {gpu.vramTotalMb > 0
                               ? `${(gpu.vramUsedMb / 1024).toFixed(1)}G/${(gpu.vramTotalMb / 1024).toFixed(1)}G (${gpu.vramPct.toFixed(0)}%)`
@@ -261,7 +263,7 @@ export const MonitorSidebar: React.FC<Props> = ({
                     <div className="mb-0.5 flex justify-between text-[11px]">
                       <span className="font-medium">GPU</span>
                       <span className="font-mono text-slate-400">
-                        {metrics ? "无独显" : "-"}
+                        {metrics ? t("monitor.noDedicatedGpu") : "-"}
                       </span>
                     </div>
                     <div className="h-2 w-full overflow-hidden rounded bg-slate-200 dark:bg-slate-700">
@@ -272,9 +274,9 @@ export const MonitorSidebar: React.FC<Props> = ({
                 {displayItems.showGpuVram && (
                   <div>
                     <div className="mb-0.5 flex justify-between text-[11px]">
-                      <span className="font-medium">GPU 显存</span>
+                      <span className="font-medium">{t("monitor.gpuVram")}</span>
                       <span className="font-mono text-slate-400">
-                        {metrics ? "无独显" : "-"}
+                        {metrics ? t("monitor.noDedicatedGpu") : "-"}
                       </span>
                     </div>
                     <div className="h-2 w-full overflow-hidden rounded bg-slate-200 dark:bg-slate-700">
@@ -295,7 +297,7 @@ export const MonitorSidebar: React.FC<Props> = ({
               onClick={() => setSortBy("mem")}
               className={`col-span-4 py-0.5 ${sortBy === "mem" ? "bg-sky-600 text-white" : ""}`}
             >
-              内存
+              {t("monitor.mem")}
             </button>
             <button
               onClick={() => setSortBy("cpu")}
@@ -305,15 +307,15 @@ export const MonitorSidebar: React.FC<Props> = ({
             </button>
             <button
               onClick={onOpenProcessTab}
-              title="打开进程管理标签页"
+              title={t("monitor.openProcessTab")}
               className="col-span-5 py-0.5 hover:text-sky-600"
             >
-              命令 ↗
+              {t("monitor.topProcCmd")}
             </button>
           </div>
           <div onClick={onOpenProcessTab} className="cursor-pointer divide-y divide-slate-100 dark:divide-slate-700/60">
             {sortedTop.length === 0 ? (
-              <div className="py-2 text-center text-slate-400">暂无进程数据</div>
+              <div className="py-2 text-center text-slate-400">{t("monitor.noProcessData")}</div>
             ) : (
               sortedTop.map((p) => (
                 <div key={p.pid} className="grid grid-cols-12 px-1.5 py-0.5 font-mono">
@@ -349,7 +351,7 @@ export const MonitorSidebar: React.FC<Props> = ({
               </select>
             )}
           </div>
-          <div onClick={onOpenNetworkTab} className="cursor-pointer" title="打开网络监控标签页">
+          <div onClick={onOpenNetworkTab} className="cursor-pointer" title={t("monitor.openNetworkTab")}>
             <NetworkChart points={activeNicHistory} />
           </div>
         </div>
@@ -363,7 +365,7 @@ export const MonitorSidebar: React.FC<Props> = ({
               {metrics?.pingMs != null ? `${metrics.pingMs.toFixed(1)} ms` : "-- ms"}
             </span>
             <span className="rounded bg-slate-200 px-1 text-[10px] text-slate-600 dark:bg-slate-700 dark:text-slate-300">
-              本机 ({metrics?.pingMethod ?? "ICMP"})
+              {t("monitor.localPing", { method: metrics?.pingMethod ?? "ICMP" })}
             </span>
           </div>
           <LatencyChart values={pingHistory} />
@@ -379,7 +381,7 @@ export const MonitorSidebar: React.FC<Props> = ({
             className="inline-flex items-center justify-center gap-1 rounded border border-slate-200 bg-white py-1 hover:bg-sky-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800"
           >
             <Cpu className="h-3 w-3 text-sky-600" />
-            进程
+            {t("monitor.procBtn")}
           </button>
           <button
             disabled={!metrics}
@@ -387,7 +389,7 @@ export const MonitorSidebar: React.FC<Props> = ({
             className="inline-flex items-center justify-center gap-1 rounded border border-slate-200 bg-white py-1 hover:bg-sky-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800"
           >
             <Network className="h-3 w-3 text-emerald-600" />
-            网络
+            {t("monitor.netBtn")}
           </button>
           <button
             disabled={!metrics}
@@ -395,7 +397,7 @@ export const MonitorSidebar: React.FC<Props> = ({
             className="inline-flex items-center justify-center gap-1 rounded border border-slate-200 bg-white py-1 hover:bg-sky-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800"
           >
             <Route className="h-3 w-3 text-amber-600" />
-            路由追踪
+            {t("monitor.traceBtn")}
           </button>
           <button
             disabled={!metrics}
@@ -403,7 +405,7 @@ export const MonitorSidebar: React.FC<Props> = ({
             className="inline-flex items-center justify-center gap-1 rounded border border-slate-200 bg-white py-1 hover:bg-sky-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800"
           >
             <Gauge className="h-3 w-3 text-violet-600" />
-            测速
+            {t("monitor.speedBtn")}
           </button>
         </div>
       )}
@@ -413,9 +415,9 @@ export const MonitorSidebar: React.FC<Props> = ({
         <div className="mt-auto border-t border-slate-200 pt-2 dark:border-slate-700">
           <div className="mb-1 flex items-center justify-between font-medium text-slate-600 dark:text-slate-300">
             <span className="inline-flex items-center gap-1">
-              <HardDrive className="h-3 w-3" /> 路径
+              <HardDrive className="h-3 w-3" /> {t("monitor.diskPath")}
             </span>
-            <span>可用/大小</span>
+            <span>{t("monitor.diskAvailTotal")}</span>
           </div>
           <div className="space-y-1">
             {(metrics?.disks ?? []).map((d) => (
@@ -441,7 +443,7 @@ export const MonitorSidebar: React.FC<Props> = ({
           <Scale className="h-3 w-3 text-sky-600" />
           GNU AGPL-3.0+
         </button>
-        <span>v0.3.2</span>
+        <span>v0.4.0</span>
       </div>
     </aside>
   );

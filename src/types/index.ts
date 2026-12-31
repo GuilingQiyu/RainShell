@@ -126,6 +126,10 @@ export type SftpViewMode = "list" | "grid";
 
 export type TabBarPosition = "top" | "left";
 
+export type AppLanguage = "system" | "zh_CN" | "en_US";
+
+export type Locale = "zh_CN" | "en_US";
+
 export interface TabGroupItem {
   id: string;
   name: string;
@@ -137,6 +141,7 @@ export interface AppSettings {
   downloadDir: string;
   closeManagerOnConnect: boolean;
   theme: "light" | "dark" | "system";
+  language?: AppLanguage;
   terminalFontSize: number;
   terminalFontFamily: string;
   uiColorTheme?: string;

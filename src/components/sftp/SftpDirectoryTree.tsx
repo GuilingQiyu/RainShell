@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { ChevronRight, ChevronDown, Folder, Loader2 } from "lucide-react";
 import type { RemoteFileEntry } from "../../types";
+import { useI18n } from "../../i18n";
 
 interface Props {
   cwd: string;
@@ -21,6 +22,7 @@ export const SftpDirectoryTree: React.FC<Props> = ({
   onToggleExpand,
   onSelectDir,
 }) => {
+  const { t } = useI18n();
   const activeRowRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -88,7 +90,7 @@ export const SftpDirectoryTree: React.FC<Props> = ({
     <div className="h-full w-full overflow-auto bg-slate-50/40 p-1 dark:bg-slate-900/60">
       {!connected ? (
         <div className="px-2 py-4 text-center text-[11px] text-slate-400">
-          未连接
+          {t("sftp.notConnected")}
         </div>
       ) : (
         renderNode("/", "/", 0)

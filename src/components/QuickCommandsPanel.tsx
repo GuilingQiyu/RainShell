@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Plus, Play, Radio, Folder, Trash2, X, Search } from "lucide-react";
 import type { QuickCommand, QuickCommandGroup } from "../types";
 import { useDialog } from "./DialogProvider";
+import { useI18n } from "../i18n";
 
 interface Props {
   groups: QuickCommandGroup[];
@@ -22,6 +23,7 @@ export const QuickCommandsPanel: React.FC<Props> = ({
   onAddCommand,
   onDeleteCommand,
 }) => {
+  const { t } = useI18n();
   const { prompt, confirm } = useDialog();
   const [activeGroupId, setActiveGroupId] = useState<string>(groups[0]?.id ?? "");
   const [creatingCmd, setCreatingCmd] = useState(false);
@@ -67,14 +69,14 @@ export const QuickCommandsPanel: React.FC<Props> = ({
     <div className="flex h-full bg-white text-xs dark:bg-slate-900">
       <div className="w-44 border-r border-slate-200 p-2 dark:border-slate-700">
         <div className="mb-1.5 flex items-center justify-between">
-          <span className="font-medium text-slate-500">命令分组</span>
+          <span className="font-medium text-slate-500">{t("quickCmd.groupsTitle")}</span>
           <button
-            title="新建命令分组"
+            title={t("quickCmd.newGroupTitle")}
             onClick={async () => {
               const name = await prompt({
-                title: "新建命令分组",
-                label: "请输入分组名称：",
-                placeholder: "例如：Docker 常用",
+                title: t("quickCmd.newGroupTitle"),
+                label: t("quickCmd.newGroupLabel"),
+                placeholder: t("quickCmd.newGroupPlaceholder"),
               });
               if (name?.trim()) onAddGroup(name.trim());
             }}
@@ -98,13 +100,13 @@ export const QuickCommandsPanel: React.FC<Props> = ({
               <span className="truncate">{g.name}</span>
             </span>
             <button
-              title="删除分组"
+              title={t("quickCmd.deleteGroupTitle")}
               onClick={async (e) => {
                 e.stopPropagation();
                 const ok = await confirm({
-                  title: "删除分组",
-                  message: `确认删除分组「${g.name}」及其中的全部快捷命令吗？`,
-                  confirmText: "删除",
+                  title: t("quickCmd.deleteGroupTitle"),
+                  message: t("quickCmd.deleteGroupMsg", { name: g.name }),
+                  confirmText: t("common.delete"),
                   danger: true,
                 });
                 if (ok) onDeleteGroup(g.id);
@@ -120,14 +122,14 @@ export const QuickCommandsPanel: React.FC<Props> = ({
       <div className="flex flex-1 flex-col">
         <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-1.5 dark:border-slate-700">
           <span className="shrink-0 font-medium text-slate-600 dark:text-slate-300">
-            快捷命令列表
+            {t("quickCmd.listTitle")}
           </span>
           <div className="relative flex-1 max-w-xs">
             <Search className="pointer-events-none absolute left-2 top-1.5 h-3 w-3 text-slate-400" />
             <input
               value={cmdSearch}
               onChange={(e) => setCmdSearch(e.target.value)}
-              placeholder="搜索命令名称或内容..."
+              placeholder={t("quickCmd.searchPlaceholder")}
               className="w-full rounded border border-slate-300 bg-slate-50 py-0.5 pl-6 pr-2 text-[11px] outline-none focus:border-sky-500 dark:border-slate-600 dark:bg-slate-800"
             />
           </div>
@@ -136,7 +138,7 @@ export const QuickCommandsPanel: React.FC<Props> = ({
             className="inline-flex items-center gap-1 rounded bg-sky-600 px-2 py-0.5 text-white hover:bg-sky-700"
           >
             <Plus className="h-3 w-3" />
-            新建命令
+            {t("quickCmd.newCmdBtn")}
           </button>
         </div>
         <div className="flex-1 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
@@ -155,23 +157,23 @@ export const QuickCommandsPanel: React.FC<Props> = ({
                   className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-0.5 hover:bg-white dark:border-slate-600"
                 >
                   <Play className="h-3 w-3 text-emerald-600" />
-                  执行
+                  {t("quickCmd.runBtn")}
                 </button>
                 <button
-                  title="批量发送到全部终端"
+                  title={t("quickCmd.broadcastTooltip")}
                   onClick={() => onRunCommand(c.autoEnter ? `${c.command}\n` : c.command, true)}
                   className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-0.5 hover:bg-white dark:border-slate-600"
                 >
                   <Radio className="h-3 w-3 text-amber-500" />
-                  群发
+                  {t("quickCmd.broadcastBtn")}
                 </button>
                 <button
-                  title="删除快捷命令"
+                  title={t("quickCmd.deleteCmdTitle")}
                   onClick={async () => {
                     const ok = await confirm({
-                      title: "删除快捷命令",
-                      message: `确认删除命令「${c.name}」吗？`,
-                      confirmText: "删除",
+                      title: t("quickCmd.deleteCmdTitle"),
+                      message: t("quickCmd.deleteCmdMsg", { name: c.name }),
+                      confirmText: t("common.delete"),
                       danger: true,
                     });
                     if (ok) onDeleteCommand(c.id);
@@ -196,7 +198,7 @@ export const QuickCommandsPanel: React.FC<Props> = ({
             onMouseDown={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-800">
-              <span className="text-xs font-semibold">新建快捷命令</span>
+              <span className="text-xs font-semibold">{t("quickCmd.modalTitle")}</span>
               <button
                 onClick={() => setCreatingCmd(false)}
                 className="rounded p-1 text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700"
@@ -206,22 +208,22 @@ export const QuickCommandsPanel: React.FC<Props> = ({
             </div>
             <form onSubmit={handleSaveNewCommand} className="space-y-3 p-4 text-xs">
               <div>
-                <label className="mb-1 block text-slate-600 dark:text-slate-300">命令名称</label>
+                <label className="mb-1 block text-slate-600 dark:text-slate-300">{t("quickCmd.nameLabel")}</label>
                 <input
                   autoFocus
                   value={cmdName}
                   onChange={(e) => setCmdName(e.target.value)}
-                  placeholder="例如：查看 Nginx 日志"
+                  placeholder={t("quickCmd.namePlaceholder")}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 outline-none focus:border-sky-500 dark:border-slate-600 dark:bg-slate-800"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-slate-600 dark:text-slate-300">Shell 命令</label>
+                <label className="mb-1 block text-slate-600 dark:text-slate-300">{t("quickCmd.cmdLabel")}</label>
                 <textarea
                   rows={3}
                   value={cmdBody}
                   onChange={(e) => setCmdBody(e.target.value)}
-                  placeholder="例如：tail -n 100 -f /var/log/nginx/error.log"
+                  placeholder={t("quickCmd.cmdPlaceholder")}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono outline-none focus:border-sky-500 dark:border-slate-600 dark:bg-slate-800"
                 />
               </div>
@@ -231,7 +233,7 @@ export const QuickCommandsPanel: React.FC<Props> = ({
                   checked={cmdAutoEnter}
                   onChange={(e) => setCmdAutoEnter(e.target.checked)}
                 />
-                执行后自动发送回车
+                {t("quickCmd.autoEnterLabel")}
               </label>
               <div className="flex justify-end gap-2 pt-1">
                 <button
@@ -239,13 +241,13 @@ export const QuickCommandsPanel: React.FC<Props> = ({
                   onClick={() => setCreatingCmd(false)}
                   className="rounded-lg border border-slate-300 px-3.5 py-1.5 hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-800"
                 >
-                  取消
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="submit"
                   className="rounded-lg bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-700"
                 >
-                  保存
+                  {t("common.save")}
                 </button>
               </div>
             </form>

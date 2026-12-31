@@ -51,6 +51,7 @@ import { SshImportModal } from "./components/SshImportModal";
 import { SettingsModal } from "./components/settings/SettingsModal";
 import { HostKeyVerifyModal } from "./components/HostKeyVerifyModal";
 import { useDialog } from "./components/DialogProvider";
+import { normalizeAppLanguage, useI18n } from "./i18n";
 import { useMetricsPolling } from "./hooks/useMetricsPolling";
 import {
   BOTTOM_MIN,
@@ -68,6 +69,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   downloadDir: "~/Downloads/rainshell-downloads",
   closeManagerOnConnect: true,
   theme: "light",
+  language: "system",
   terminalFontSize: 14,
   terminalFontFamily:
     "'JetBrains Mono', 'Cascadia Mono', 'SF Mono', 'Menlo', 'Consolas', 'Noto Sans Mono', monospace",
@@ -89,6 +91,7 @@ const DEFAULT_SETTINGS: AppSettings = {
 };
 
 export default function App() {
+  const { t, setLanguage } = useI18n();
   const { prompt, confirm } = useDialog();
   const [store, setStore] = useState<AppStateStore>({
     folders: [],
@@ -204,6 +207,7 @@ export default function App() {
     }
     if (data.settings) {
       setDarkMode(resolveDarkMode(data.settings.theme));
+      setLanguage(normalizeAppLanguage(data.settings.language));
       if (data.settings.sidebarWidth) {
         setSidebarWidth(clamp(data.settings.sidebarWidth, SIDEBAR_MIN, SIDEBAR_MAX));
       }
@@ -214,7 +218,7 @@ export default function App() {
         setVerticalTabWidth(clamp(data.settings.verticalTabWidth, VTAB_MIN, VTAB_MAX));
       }
     }
-  }, [resolveDarkMode, setSidebarWidth, setBottomHeight, setVerticalTabWidth]);
+  }, [resolveDarkMode, setLanguage, setSidebarWidth, setBottomHeight, setVerticalTabWidth]);
 
   useEffect(() => {
     reloadStore();
@@ -393,7 +397,7 @@ export default function App() {
     sessionId,
     connectionId: profile.id,
     title: isTemporary
-      ? `[临时] ${profile.username}@${profile.host}`
+      ? `${t("app.tempPrefix")} ${profile.username}@${profile.host}`
       : profile.name || profile.host,
     host: profile.host,
     status: "connecting",
@@ -673,9 +677,9 @@ export default function App() {
   // --- Tab Group Actions ---
   const createTabGroup = async (assignTabId?: string) => {
     const name = await prompt({
-      title: "新建标签分组",
-      label: "请输入分组名称：",
-      placeholder: "如 生产环境 / 开发集群",
+      title: t("app.createTabGroupTitle"),
+      label: t("app.createTabGroupLabel"),
+      placeholder: t("app.createTabGroupPlaceholder"),
     });
     if (!name?.trim()) return;
     const color = TAB_GROUP_COLORS[tabGroups.length % TAB_GROUP_COLORS.length];
@@ -696,9 +700,9 @@ export default function App() {
   const handleGroupContextMenu = async (e: React.MouseEvent, group: TabGroupItem) => {
     e.preventDefault();
     const ok = await confirm({
-      title: `管理分组「${group.name}」`,
-      message: "点击确定解散此分组（组内标签页会保留并转为未分组）；取消则保持不变。",
-      confirmText: "解散分组",
+      title: t("app.manageGroupTitle", { name: group.name }),
+      message: t("app.manageGroupMessage"),
+      confirmText: t("app.manageGroupConfirm"),
       danger: true,
     });
     if (!ok) return;
@@ -712,7 +716,12 @@ export default function App() {
     if (!activeSessionId) return;
     const host = activeSessionMeta?.host ?? activeTab.host;
     if (!host) return;
-    const prefix = kind === "process" ? "进程" : kind === "network" ? "网络" : "路由";
+    const prefix =
+      kind === "process"
+        ? t("app.diagPrefixProcess")
+        : kind === "network"
+          ? t("app.diagPrefixNetwork")
+          : t("app.diagPrefixTraceroute");
     const id = `${kind}-${activeSessionId}`;
     if (!tabs.some((t) => t.id === id)) {
       setTabs((prev) => [
@@ -788,13 +797,13 @@ export default function App() {
       {decryptWarnings.length > 0 && (
         <div className="flex items-center justify-between gap-3 border-b border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-200">
           <span className="truncate">
-            凭据解密提示：{decryptWarnings.join("；")}（如刚迁移配置或重建密钥，请在连接管理器中重新填写密码并保存）
+            {t("app.decryptWarning", { warnings: decryptWarnings.join("；") })}
           </span>
           <button
             onClick={() => setDecryptWarnings([])}
             className="shrink-0 rounded border border-amber-400/70 px-2 py-0.5 text-[11px] hover:bg-amber-100 dark:border-amber-700 dark:hover:bg-amber-900/60"
           >
-            知道了
+            {t("common.gotIt")}
           </button>
         </div>
       )}
@@ -827,7 +836,7 @@ export default function App() {
                 e.preventDefault();
                 setResizingKind("vtab");
               }}
-              title="拖拽调整垂直标签栏宽度"
+              title={t("app.resizeVtabTooltip")}
               className={`w-1 shrink-0 cursor-col-resize transition ${
                 resizingKind === "vtab" ? "bg-sky-500" : "bg-transparent hover:bg-sky-400/70"
               }`}
@@ -861,7 +870,7 @@ export default function App() {
                 e.preventDefault();
                 setResizingKind("sidebar");
               }}
-              title="拖拽调整左侧边栏宽度"
+              title={t("app.resizeSidebarTooltip")}
               className={`w-1 shrink-0 cursor-col-resize transition ${
                 resizingKind === "sidebar" ? "bg-sky-500" : "bg-transparent hover:bg-sky-400/70"
               }`}
@@ -910,22 +919,22 @@ export default function App() {
           )}
 
           {tabs
-            .filter((t) => t.kind === "terminal" && t.paneRoot)
-            .map((t) => {
-              const isVisible = activeTab.id === t.id;
+            .filter((tabItem) => tabItem.kind === "terminal" && tabItem.paneRoot)
+            .map((tabItem) => {
+              const isVisible = activeTab.id === tabItem.id;
               const focusedSid =
-                t.focusedSessionId && sessionsById[t.focusedSessionId]
-                  ? t.focusedSessionId
-                  : findFirstSessionId(t.paneRoot!);
+                tabItem.focusedSessionId && sessionsById[tabItem.focusedSessionId]
+                  ? tabItem.focusedSessionId
+                  : findFirstSessionId(tabItem.paneRoot!);
               const focusedMeta = sessionsById[focusedSid];
               return (
                 <div
-                  key={t.id}
+                  key={tabItem.id}
                   className={isVisible ? "flex min-h-0 flex-1 flex-col" : "hidden"}
                 >
                   <div className="min-h-[160px] flex-1">
                     <SplitTerminalWorkspace
-                      paneRoot={t.paneRoot!}
+                      paneRoot={tabItem.paneRoot!}
                       focusedSessionId={focusedSid}
                       sessionsById={sessionsById}
                       tabActive={isVisible}
@@ -938,7 +947,7 @@ export default function App() {
                       onFocusSession={(sid) =>
                         setTabs((prev) =>
                           prev.map((item) =>
-                            item.id === t.id
+                            item.id === tabItem.id
                               ? {
                                   ...item,
                                   focusedSessionId: sid,
@@ -952,7 +961,7 @@ export default function App() {
                       onUpdateRatio={(splitId, ratio) =>
                         setTabs((prev) =>
                           prev.map((item) =>
-                            item.id === t.id && item.paneRoot
+                            item.id === tabItem.id && item.paneRoot
                               ? { ...item, paneRoot: updateSplitRatio(item.paneRoot, splitId, ratio) }
                               : item
                           )
@@ -960,10 +969,10 @@ export default function App() {
                       }
                       onSplitPane={(targetSid, dir) => {
                         const prof = sessionsById[targetSid]?.profile;
-                        if (prof) splitWithProfile(t.id, targetSid, prof, dir);
+                        if (prof) splitWithProfile(tabItem.id, targetSid, prof, dir);
                       }}
-                      onDetachPane={(sid) => handleDetachPane(t.id, sid)}
-                      onClosePane={(sid) => handleCloseSplitPane(t.id, sid)}
+                      onDetachPane={(sid) => handleDetachPane(tabItem.id, sid)}
+                      onClosePane={(sid) => handleCloseSplitPane(tabItem.id, sid)}
                       onBroadcastCommand={broadcastToAllTerminals}
                       onTerminalCwdChange={handleTerminalCwdChange}
                       onSessionClosed={handleSessionClosed}
@@ -978,7 +987,7 @@ export default function App() {
                           e.preventDefault();
                           setResizingKind("bottom");
                         }}
-                        title="拖拽调整底部面板高度"
+                        title={t("app.resizeBottomTooltip")}
                         className={`h-1 shrink-0 cursor-row-resize border-t border-slate-300 transition dark:border-slate-700 ${
                           resizingKind === "bottom"
                             ? "bg-sky-500"
@@ -999,7 +1008,7 @@ export default function App() {
                             }`}
                           >
                             <FolderOpen className="h-3.5 w-3.5" />
-                            文件
+                            {t("app.bottomTabFiles")}
                           </button>
                           <button
                             onClick={() => setBottomTab("commands")}
@@ -1010,11 +1019,11 @@ export default function App() {
                             }`}
                           >
                             <CommandIcon className="h-3.5 w-3.5" />
-                            命令
+                            {t("app.bottomTabCommands")}
                           </button>
                           <span className="ml-auto flex items-center gap-1 pb-1 text-[11px] text-slate-400">
                             <TerminalIcon className="h-3 w-3" />
-                            {focusedMeta.host} · 支持拖拽文件/文件夹上传
+                            {focusedMeta.host} · {t("app.dragDropHint")}
                           </span>
                         </div>
                         <div className="min-h-0 flex-1">
@@ -1120,6 +1129,7 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         onSave={async (next) => {
           setDarkMode(resolveDarkMode(next.theme));
+          setLanguage(normalizeAppLanguage(next.language));
           setSidebarWidth(clamp(next.sidebarWidth ?? 224, SIDEBAR_MIN, SIDEBAR_MAX));
           setBottomHeight(Math.max(BOTTOM_MIN, next.bottomPanelHeight ?? 250));
           setVerticalTabWidth(clamp(next.verticalTabWidth ?? 196, VTAB_MIN, VTAB_MAX));

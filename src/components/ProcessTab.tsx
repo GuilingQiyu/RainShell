@@ -3,6 +3,7 @@ import { RefreshCw, Skull, Search } from "lucide-react";
 import type { ProcessDetail } from "../types";
 import { api } from "../services/tauriApi";
 import { useDialog } from "./DialogProvider";
+import { useI18n } from "../i18n";
 
 interface Props {
   sessionId: string;
@@ -10,6 +11,7 @@ interface Props {
 }
 
 export const ProcessTab: React.FC<Props> = ({ sessionId, refreshIntervalMs = 2000 }) => {
+  const { t } = useI18n();
   const delayMs = Math.min(10000, Math.max(500, refreshIntervalMs || 2000));
   const { confirm } = useDialog();
   const [procs, setProcs] = useState<ProcessDetail[]>([]);
@@ -78,7 +80,7 @@ export const ProcessTab: React.FC<Props> = ({ sessionId, refreshIntervalMs = 200
           <input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="过滤 PID / 用户 / 命令行..."
+            placeholder={t("process.filterPlaceholder")}
             className="w-full rounded border border-slate-300 py-1 pl-7 pr-2 dark:border-slate-600 dark:bg-slate-800"
           />
         </div>
@@ -87,7 +89,7 @@ export const ProcessTab: React.FC<Props> = ({ sessionId, refreshIntervalMs = 200
           className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 hover:bg-slate-50 dark:border-slate-600"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          刷新 ({filtered.length})
+          {t("process.refresh", { count: filtered.length })}
         </button>
       </div>
       <div className="flex-1 overflow-y-auto">
@@ -95,12 +97,12 @@ export const ProcessTab: React.FC<Props> = ({ sessionId, refreshIntervalMs = 200
           <thead className="sticky top-0 bg-slate-50 text-slate-500 dark:bg-slate-800">
             <tr>
               <th className="px-3 py-1.5">PID</th>
-              <th className="px-2 py-1.5">用户</th>
-              <th className="px-2 py-1.5 text-right">内存</th>
+              <th className="px-2 py-1.5">{t("process.colUser")}</th>
+              <th className="px-2 py-1.5 text-right">{t("process.colMem")}</th>
               <th className="px-2 py-1.5 text-right">CPU%</th>
-              <th className="px-2 py-1.5">名称 / 命令行</th>
-              <th className="px-2 py-1.5">位置</th>
-              <th className="px-2 py-1.5 text-right">操作</th>
+              <th className="px-2 py-1.5">{t("process.colCmd")}</th>
+              <th className="px-2 py-1.5">{t("process.colExe")}</th>
+              <th className="px-2 py-1.5 text-right">{t("process.colAction")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 font-mono dark:divide-slate-800">
@@ -119,12 +121,12 @@ export const ProcessTab: React.FC<Props> = ({ sessionId, refreshIntervalMs = 200
                 <td className="px-2 py-1 text-right">
                   <div className="inline-flex items-center gap-1">
                     <button
-                      title="发送 SIGTERM (-15) 温和结束"
+                      title={t("process.sigtermTooltip")}
                       onClick={async () => {
                         const ok = await confirm({
-                          title: "结束进程 (SIGTERM)",
-                          message: `确定要结束进程 ${p.pid} (${p.command.slice(0, 60)}) 吗？`,
-                          confirmText: "结束进程",
+                          title: t("process.sigtermConfirmTitle"),
+                          message: t("process.sigtermConfirmMsg", { pid: p.pid, cmd: p.command.slice(0, 60) }),
+                          confirmText: t("process.sigtermConfirmBtn"),
                           danger: true,
                         });
                         if (!ok) return;
@@ -133,15 +135,15 @@ export const ProcessTab: React.FC<Props> = ({ sessionId, refreshIntervalMs = 200
                       }}
                       className="rounded px-1.5 py-0.5 text-[11px] text-amber-600 hover:bg-amber-100 dark:hover:bg-amber-900/40"
                     >
-                      结束
+                      {t("process.endBtn")}
                     </button>
                     <button
-                      title="发送 SIGKILL (-9) 强制杀死"
+                      title={t("process.sigkillTooltip")}
                       onClick={async () => {
                         const ok = await confirm({
-                          title: "强制杀死进程 (SIGKILL -9)",
-                          message: `确定要强制杀死进程 ${p.pid} (${p.command.slice(0, 60)}) 吗？`,
-                          confirmText: "强制杀死",
+                          title: t("process.sigkillConfirmTitle"),
+                          message: t("process.sigkillConfirmMsg", { pid: p.pid, cmd: p.command.slice(0, 60) }),
+                          confirmText: t("process.sigkillConfirmBtn"),
                           danger: true,
                         });
                         if (!ok) return;

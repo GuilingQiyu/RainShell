@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { tGlobal } from "../i18n";
 import type {
   AppSettings,
   AppStateStore,
@@ -150,21 +151,21 @@ export const api = {
   sftpFileAction: (sessionId: string, action: string, path: string, arg?: string) =>
     invoke<void>("sftp_file_action", { sessionId, action, path, arg: arg ?? null }),
 
-  pickFile: async (title = "选择文件"): Promise<string | null> => {
-    const selected = await open({ title, multiple: false, directory: false });
+  pickFile: async (title?: string): Promise<string | null> => {
+    const selected = await open({ title: title ?? tGlobal("picker.pickFile"), multiple: false, directory: false });
     return typeof selected === "string" ? selected : null;
   },
-  pickDirectory: async (title = "选择文件夹"): Promise<string | null> => {
-    const selected = await open({ title, multiple: false, directory: true });
+  pickDirectory: async (title?: string): Promise<string | null> => {
+    const selected = await open({ title: title ?? tGlobal("picker.pickDirectory"), multiple: false, directory: true });
     return typeof selected === "string" ? selected : null;
   },
-  pickImageFile: async (title = "选择终端壁纸图片"): Promise<string | null> => {
+  pickImageFile: async (title?: string): Promise<string | null> => {
     const selected = await open({
-      title,
+      title: title ?? tGlobal("picker.pickImageFile"),
       multiple: false,
       directory: false,
       filters: [
-        { name: "图片文件", extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg"] },
+        { name: tGlobal("picker.imageFilterName"), extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg"] },
       ],
     });
     return typeof selected === "string" ? selected : null;

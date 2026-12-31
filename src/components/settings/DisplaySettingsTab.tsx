@@ -1,40 +1,41 @@
 import React from "react";
 import type { AppSettings, DisplayItemsConfig } from "../../types";
 import { DEFAULT_DISPLAY_ITEMS } from "../../themes/presets";
+import { useI18n, type TranslationKey } from "../../i18n";
 
 
 const DISPLAY_ITEM_GROUPS: {
-  title: string;
-  items: { key: keyof DisplayItemsConfig; label: string; hint?: string }[];
+  titleKey: TranslationKey;
+  items: { key: keyof DisplayItemsConfig; labelKey: TranslationKey; hintKey?: TranslationKey }[];
 }[] = [
   {
-    title: "布局面板",
+    titleKey: "settings.display.groupLayout",
     items: [
-      { key: "showSidebar", label: "左侧监控边栏" },
-      { key: "showBottomPanel", label: "底部文件 / 快捷命令栏" },
-      { key: "showCommandBar", label: "终端底部命令输入框" },
+      { key: "showSidebar", labelKey: "settings.display.showSidebar" },
+      { key: "showBottomPanel", labelKey: "settings.display.showBottomPanel" },
+      { key: "showCommandBar", labelKey: "settings.display.showCommandBar" },
     ],
   },
   {
-    title: "主机与资源进度条",
+    titleKey: "settings.display.groupHostResources",
     items: [
-      { key: "showHostInfo", label: "IP 地址与系统信息按钮" },
-      { key: "showUptimeLoad", label: "运行时长与系统负载" },
-      { key: "showCpu", label: "CPU 占用率" },
-      { key: "showMemory", label: "物理内存占用" },
-      { key: "showSwap", label: "Swap 交换空间" },
-      { key: "showGpuUtil", label: "显卡 (GPU) 占用率", hint: "默认开启" },
-      { key: "showGpuVram", label: "显卡 (GPU) 显存占用率", hint: "默认关闭" },
+      { key: "showHostInfo", labelKey: "settings.display.showHostInfo" },
+      { key: "showUptimeLoad", labelKey: "settings.display.showUptimeLoad" },
+      { key: "showCpu", labelKey: "settings.display.showCpu" },
+      { key: "showMemory", labelKey: "settings.display.showMemory" },
+      { key: "showSwap", labelKey: "settings.display.showSwap" },
+      { key: "showGpuUtil", labelKey: "settings.display.showGpuUtil", hintKey: "settings.display.defaultOn" },
+      { key: "showGpuVram", labelKey: "settings.display.showGpuVram", hintKey: "settings.display.defaultOff" },
     ],
   },
   {
-    title: "监控图表与快捷工具",
+    titleKey: "settings.display.groupChartsTools",
     items: [
-      { key: "showTopProcesses", label: "热门进程简表" },
-      { key: "showNetworkChart", label: "网卡实时流量图" },
-      { key: "showLatencyChart", label: "本机延迟波动图" },
-      { key: "showDiagnosticButtons", label: "快捷诊断按钮（进程/网络/路由/测速）" },
-      { key: "showDisks", label: "磁盘挂载空间列表" },
+      { key: "showTopProcesses", labelKey: "settings.display.showTopProcesses" },
+      { key: "showNetworkChart", labelKey: "settings.display.showNetworkChart" },
+      { key: "showLatencyChart", labelKey: "settings.display.showLatencyChart" },
+      { key: "showDiagnosticButtons", labelKey: "settings.display.showDiagnosticButtons" },
+      { key: "showDisks", labelKey: "settings.display.showDisks" },
     ],
   },
 ];
@@ -45,6 +46,7 @@ interface Props {
 }
 
 export const DisplaySettingsTab: React.FC<Props> = ({ draft, setDraft }) => {
+  const { t } = useI18n();
   const displayItems = draft.displayItems ?? DEFAULT_DISPLAY_ITEMS;
   const updateDisplayItem = (key: keyof DisplayItemsConfig, val: boolean) => {
     setDraft((prev) => ({
@@ -60,15 +62,15 @@ export const DisplaySettingsTab: React.FC<Props> = ({ draft, setDraft }) => {
   return (
               <div className="space-y-4">
                 <p className="text-slate-500">
-                  勾选需要在主界面中保留的展示模块，取消勾选即可隐藏以获得更简洁的工作区。
+                  {t("settings.display.intro")}
                 </p>
                 {DISPLAY_ITEM_GROUPS.map((group) => (
                   <section
-                    key={group.title}
+                    key={group.titleKey}
                     className="rounded-lg border border-slate-200 p-3.5 dark:border-slate-700"
                   >
                     <h3 className="mb-2.5 font-semibold text-slate-700 dark:text-slate-200">
-                      {group.title}
+                      {t(group.titleKey)}
                     </h3>
                     <div className="grid grid-cols-2 gap-2.5">
                       {group.items.map((item) => (
@@ -81,10 +83,10 @@ export const DisplaySettingsTab: React.FC<Props> = ({ draft, setDraft }) => {
                             checked={displayItems[item.key]}
                             onChange={(e) => updateDisplayItem(item.key, e.target.checked)}
                           />
-                          <span>{item.label}</span>
-                          {item.hint && (
+                          <span>{t(item.labelKey)}</span>
+                          {item.hintKey && (
                             <span className="rounded bg-slate-100 px-1 text-[10px] text-slate-400 dark:bg-slate-800">
-                              {item.hint}
+                              {t(item.hintKey)}
                             </span>
                           )}
                         </label>

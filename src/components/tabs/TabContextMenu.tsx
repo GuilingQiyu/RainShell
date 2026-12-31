@@ -18,6 +18,7 @@ import type {
   TabGroupItem,
   WorkspaceTab,
 } from "../../types";
+import { useI18n } from "../../i18n";
 
 export const TAB_GROUP_COLORS = [
   "#0284c7",
@@ -75,6 +76,7 @@ export const TabContextMenu: React.FC<Props> = ({
   onCloseTab,
   onCloseOtherTabs,
 }) => {
+  const { t } = useI18n();
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -114,7 +116,7 @@ export const TabContextMenu: React.FC<Props> = ({
       {isTerminal && (
         <>
           <div className="px-3 py-1 text-[10px] font-semibold text-slate-400">
-            终端分屏
+            {t("tabMenu.terminalSplit")}
           </div>
           <button
             onClick={() => {
@@ -124,7 +126,7 @@ export const TabContextMenu: React.FC<Props> = ({
             className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-sky-50 dark:hover:bg-slate-700"
           >
             <Columns2 className="h-3.5 w-3.5 text-sky-600" />
-            向右分屏（新建同主机连接）
+            {t("tabMenu.splitRightSame")}
           </button>
           <button
             onClick={() => {
@@ -134,14 +136,14 @@ export const TabContextMenu: React.FC<Props> = ({
             className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-sky-50 dark:hover:bg-slate-700"
           >
             <Rows2 className="h-3.5 w-3.5 text-sky-600" />
-            向下分屏（新建同主机连接）
+            {t("tabMenu.splitDownSame")}
           </button>
 
           {canMergeIntoActive && (
             <>
               <div className="my-1 border-t border-slate-100 dark:border-slate-700" />
               <div className="px-3 py-1 text-[10px] font-semibold text-slate-400">
-                并入当前活动标签页 ({activeTab.title})
+                {t("tabMenu.mergeIntoActive", { title: activeTab.title })}
               </div>
               <button
                 onClick={() => {
@@ -151,7 +153,7 @@ export const TabContextMenu: React.FC<Props> = ({
                 className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-sky-50 dark:hover:bg-slate-700"
               >
                 <ArrowRightToLine className="h-3.5 w-3.5 text-emerald-600" />
-                并入当前标签页（向右分屏）
+                {t("tabMenu.mergeIntoActiveRight")}
               </button>
               <button
                 onClick={() => {
@@ -161,7 +163,7 @@ export const TabContextMenu: React.FC<Props> = ({
                 className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-sky-50 dark:hover:bg-slate-700"
               >
                 <ArrowDownToLine className="h-3.5 w-3.5 text-emerald-600" />
-                并入当前标签页（向下分屏）
+                {t("tabMenu.mergeIntoActiveDown")}
               </button>
             </>
           )}
@@ -170,7 +172,7 @@ export const TabContextMenu: React.FC<Props> = ({
             <>
               <div className="my-1 border-t border-slate-100 dark:border-slate-700" />
               <div className="px-3 py-1 text-[10px] font-semibold text-slate-400">
-                将其他标签页并入此分屏
+                {t("tabMenu.mergeOtherIntoThis")}
               </div>
               <div className="max-h-28 overflow-y-auto px-1">
                 {otherTerminalTabs.map((other) => (
@@ -181,24 +183,24 @@ export const TabContextMenu: React.FC<Props> = ({
                     <span className="truncate text-[11px]">{other.title}</span>
                     <div className="flex shrink-0 items-center gap-1">
                       <button
-                        title="向右并入此标签页"
+                        title={t("tabMenu.mergeRightTitle")}
                         onClick={() => {
                           onMergeTabIntoTarget(other.id, tab.id, "horizontal");
                           onCloseMenu();
                         }}
                         className="rounded border border-slate-300 px-1 py-0.5 text-[10px] hover:border-sky-500 hover:text-sky-600 dark:border-slate-600"
                       >
-                        右
+                        {t("tabMenu.rightShort")}
                       </button>
                       <button
-                        title="向下并入此标签页"
+                        title={t("tabMenu.mergeDownTitle")}
                         onClick={() => {
                           onMergeTabIntoTarget(other.id, tab.id, "vertical");
                           onCloseMenu();
                         }}
                         className="rounded border border-slate-300 px-1 py-0.5 text-[10px] hover:border-sky-500 hover:text-sky-600 dark:border-slate-600"
                       >
-                        下
+                        {t("tabMenu.downShort")}
                       </button>
                     </div>
                   </div>
@@ -211,7 +213,7 @@ export const TabContextMenu: React.FC<Props> = ({
             <>
               <div className="my-1 border-t border-slate-100 dark:border-slate-700" />
               <div className="px-3 py-1 text-[10px] font-semibold text-slate-400">
-                从已存主机新建分屏
+                {t("tabMenu.splitFromSaved")}
               </div>
               <div className="max-h-28 overflow-y-auto px-1">
                 {connections.slice(0, 12).map((conn) => (
@@ -225,24 +227,24 @@ export const TabContextMenu: React.FC<Props> = ({
                     </span>
                     <div className="flex shrink-0 items-center gap-1">
                       <button
-                        title="向右分屏打开"
+                        title={t("tabMenu.splitRightOpen")}
                         onClick={() => {
                           onSplitWithConnection(tab.id, conn, "horizontal");
                           onCloseMenu();
                         }}
                         className="rounded border border-slate-300 px-1 py-0.5 text-[10px] hover:border-sky-500 hover:text-sky-600 dark:border-slate-600"
                       >
-                        右
+                        {t("tabMenu.rightShort")}
                       </button>
                       <button
-                        title="向下分屏打开"
+                        title={t("tabMenu.splitDownOpen")}
                         onClick={() => {
                           onSplitWithConnection(tab.id, conn, "vertical");
                           onCloseMenu();
                         }}
                         className="rounded border border-slate-300 px-1 py-0.5 text-[10px] hover:border-sky-500 hover:text-sky-600 dark:border-slate-600"
                       >
-                        下
+                        {t("tabMenu.downShort")}
                       </button>
                     </div>
                   </div>
@@ -258,7 +260,7 @@ export const TabContextMenu: React.FC<Props> = ({
       {tab.kind !== "start" && (
         <>
           <div className="px-3 py-1 text-[10px] font-semibold text-slate-400">
-            标签分组
+            {t("tabMenu.tabGroups")}
           </div>
           {tabGroups.map((g) => (
             <button
@@ -277,7 +279,7 @@ export const TabContextMenu: React.FC<Props> = ({
                 <span className="truncate">{g.name}</span>
               </span>
               {tab.groupId === g.id && (
-                <span className="text-[10px] text-sky-600">当前</span>
+                <span className="text-[10px] text-sky-600">{t("tabMenu.current")}</span>
               )}
             </button>
           ))}
@@ -289,7 +291,7 @@ export const TabContextMenu: React.FC<Props> = ({
             className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-sky-50 dark:hover:bg-slate-700"
           >
             <FolderPlus className="h-3.5 w-3.5 text-amber-500" />
-            新建分组并归入...
+            {t("tabMenu.createGroupAndAssign")}
           </button>
           {tab.groupId && (
             <button
@@ -300,7 +302,7 @@ export const TabContextMenu: React.FC<Props> = ({
               className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-sky-50 dark:hover:bg-slate-700"
             >
               <Unlink className="h-3.5 w-3.5 text-slate-400" />
-              移出分组
+              {t("tabMenu.removeFromGroup")}
             </button>
           )}
           <div className="my-1 border-t border-slate-100 dark:border-slate-700" />
@@ -318,12 +320,12 @@ export const TabContextMenu: React.FC<Props> = ({
         {tabBarPosition === "top" ? (
           <>
             <PanelLeft className="h-3.5 w-3.5 text-slate-500" />
-            切换为左侧垂直标签栏
+            {t("titleBar.switchToLeftTabs")}
           </>
         ) : (
           <>
             <PanelTop className="h-3.5 w-3.5 text-slate-500" />
-            切换为顶部水平标签栏
+            {t("titleBar.switchToTopTabs")}
           </>
         )}
       </button>
@@ -336,7 +338,7 @@ export const TabContextMenu: React.FC<Props> = ({
           className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
         >
           <X className="h-3.5 w-3.5" />
-          关闭标签页
+          {t("tabMenu.closeTab")}
         </button>
       )}
       {allTabs.filter((t) => t.kind !== "start" && t.id !== tab.id).length > 0 && (
@@ -348,7 +350,7 @@ export const TabContextMenu: React.FC<Props> = ({
           className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
         >
           <X className="h-3.5 w-3.5" />
-          关闭其他标签页
+          {t("tabMenu.closeOtherTabs")}
         </button>
       )}
     </div>

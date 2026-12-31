@@ -16,6 +16,7 @@ import type { AuthMethod, ConnectionFolder, ConnectionProfile, TunnelRule } from
 import { api } from "../../services/tauriApi";
 import { useDialog } from "../DialogProvider";
 import { ConnectionEditModal } from "./ConnectionEditModal";
+import { useI18n } from "../../i18n";
 
 interface Props {
   open: boolean;
@@ -72,6 +73,7 @@ export const ConnectionManagerModal: React.FC<Props> = ({
   onOpenSshImport,
   onOpenQuickConnect,
 }) => {
+  const { t } = useI18n();
   const { prompt, confirm } = useDialog();
   const [search, setSearch] = useState("");
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
@@ -93,7 +95,7 @@ export const ConnectionManagerModal: React.FC<Props> = ({
   const handleSave = async () => {
     if (!editing) return;
     if (!editing.host.trim()) {
-      setValidationMsg("请输入主机地址");
+      setValidationMsg(t("connEdit.errHostRequired"));
       return;
     }
     const payload: ConnectionProfile = {
@@ -109,7 +111,7 @@ export const ConnectionManagerModal: React.FC<Props> = ({
     if (!editing) return;
     const rule: TunnelRule = {
       id: crypto.randomUUID(),
-      name: `转发-${editing.tunnels.length + 1}`,
+      name: t("connEdit.tunnelRuleDefaultName", { n: editing.tunnels.length + 1 }),
       tunnelType: "local",
       bindHost: "127.0.0.1",
       bindPort: 8080,
@@ -125,7 +127,7 @@ export const ConnectionManagerModal: React.FC<Props> = ({
       <div className="flex h-[540px] max-h-[92vh] w-[760px] max-w-[95vw] flex-col overflow-hidden rounded-lg border border-slate-300 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
         {/* Title bar */}
         <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-800">
-          <span className="text-sm font-semibold">连接管理器</span>
+          <span className="text-sm font-semibold">{t("connManager.title")}</span>
           <button onClick={onClose} className="rounded p-1 hover:bg-slate-200 dark:hover:bg-slate-700">
             <X className="h-4 w-4" />
           </button>
@@ -143,7 +145,7 @@ export const ConnectionManagerModal: React.FC<Props> = ({
               className="inline-flex items-center gap-1 rounded bg-sky-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-sky-700"
             >
               <Plus className="h-3.5 w-3.5" />
-              新建 SSH 连接
+              {t("connManager.newSshBtn")}
             </button>
             <button
               onClick={() => {
@@ -153,28 +155,28 @@ export const ConnectionManagerModal: React.FC<Props> = ({
               className="inline-flex items-center gap-1 rounded border border-amber-400 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-900/50"
             >
               <Zap className="h-3.5 w-3.5" />
-              临时连接
+              {t("connManager.tempConnectBtn")}
             </button>
             <button
               onClick={async () => {
                 const name = await prompt({
-                  title: "新建连接文件夹",
-                  label: "请输入文件夹名称：",
-                  placeholder: "例如：生产服务器",
+                  title: t("connManager.newFolderTitle"),
+                  label: t("connManager.newFolderLabel"),
+                  placeholder: t("connManager.newFolderPlaceholder"),
                 });
                 if (name?.trim()) onCreateFolder(name.trim());
               }}
               className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800"
             >
               <FolderPlus className="h-3.5 w-3.5" />
-              新建文件夹
+              {t("connManager.newFolderBtn")}
             </button>
             <button
               onClick={onOpenSshImport}
               className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-800"
             >
               <KeyRound className="h-3.5 w-3.5 text-sky-600" />
-              导入 ~/.ssh
+              {t("connManager.importSshBtn")}
             </button>
           </div>
           <div className="relative w-56">
@@ -182,7 +184,7 @@ export const ConnectionManagerModal: React.FC<Props> = ({
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索主机、名称或用户名..."
+              placeholder={t("connManager.searchPlaceholder")}
               className="w-full rounded border border-slate-300 bg-white py-1 pl-7 pr-2 text-xs outline-none focus:border-sky-500 dark:border-slate-600 dark:bg-slate-800"
             />
           </div>
@@ -200,7 +202,7 @@ export const ConnectionManagerModal: React.FC<Props> = ({
                   : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
               }`}
             >
-              <span>全部连接</span>
+              <span>{t("connManager.allConnections")}</span>
               <span className="text-[10px] text-slate-400">{connections.length}</span>
             </button>
             {folders.map((folder) => (
@@ -218,13 +220,13 @@ export const ConnectionManagerModal: React.FC<Props> = ({
                   <span className="truncate">{folder.name}</span>
                 </span>
                 <button
-                  title="删除文件夹"
+                  title={t("connManager.deleteFolderTitle")}
                   onClick={async (e) => {
                     e.stopPropagation();
                     const ok = await confirm({
-                      title: "删除文件夹",
-                      message: `确认删除文件夹「${folder.name}」吗？（其中连接将移至未分组）`,
-                      confirmText: "删除",
+                      title: t("connManager.deleteFolderTitle"),
+                      message: t("connManager.deleteFolderMsg", { name: folder.name }),
+                      confirmText: t("common.delete"),
                       danger: true,
                     });
                     if (ok) {
@@ -259,7 +261,7 @@ export const ConnectionManagerModal: React.FC<Props> = ({
               <div className="col-span-2 truncate text-slate-500">{conn.username}</div>
               <div className="col-span-1 flex justify-end gap-1 opacity-0 group-hover:opacity-100">
                 <button
-                  title="编辑"
+                  title={t("common.edit")}
                   onClick={(e) => {
                     e.stopPropagation();
                     setEditing({ ...conn });
@@ -271,7 +273,7 @@ export const ConnectionManagerModal: React.FC<Props> = ({
                   <Settings2 className="h-3.5 w-3.5" />
                 </button>
                 <button
-                  title="删除"
+                  title={t("common.delete")}
                   onClick={(e) => {
                     e.stopPropagation();
                     onDeleteConnection(conn.id);
@@ -294,9 +296,9 @@ export const ConnectionManagerModal: React.FC<Props> = ({
               checked={closeOnConnect}
               onChange={(e) => onToggleCloseOnConnect(e.target.checked)}
             />
-            连接后关闭窗口
+            {t("connManager.closeOnConnect")}
           </label>
-          <span className="text-slate-400">双击条目建立 SSH 会话</span>
+          <span className="text-slate-400">{t("connManager.doubleClickHint")}</span>
         </div>
       </div>
 

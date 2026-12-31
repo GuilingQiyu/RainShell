@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import type { TabGroupItem, WorkspaceTab } from "../../types";
 import { countPaneLeaves } from "../terminal/terminalUtils";
+import { useI18n } from "../../i18n";
 
 interface Props {
   tabs: WorkspaceTab[];
@@ -37,6 +38,7 @@ export const VerticalTabRail: React.FC<Props> = ({
   onOpenManager,
   onSwitchToTopTabs,
 }) => {
+  const { t } = useI18n();
   const ungrouped = tabs.filter(
     (t) => !t.groupId || !tabGroups.some((g) => g.id === t.groupId)
   );
@@ -74,17 +76,17 @@ export const VerticalTabRail: React.FC<Props> = ({
               }`}
             />
           )}
-          <span className="truncate">{tab.title}</span>
+          <span className="truncate">{tab.kind === "start" ? t("app.startTabTitle") : tab.title}</span>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           {paneCount > 1 && (
             <span className="rounded bg-sky-200/70 px-1 text-[10px] font-medium text-sky-800 dark:bg-sky-900 dark:text-sky-300">
-              {paneCount}屏
+              {t("titleBar.panesCount", { count: paneCount })}
             </span>
           )}
           {tab.kind !== "start" && (
             <button
-              title="关闭标签页"
+              title={t("verticalTabs.closeTab")}
               onClick={(e) => {
                 e.stopPropagation();
                 onCloseTab(tab);
@@ -103,25 +105,25 @@ export const VerticalTabRail: React.FC<Props> = ({
     <aside className="flex h-full w-full flex-col border-r border-slate-200 bg-slate-50/90 text-xs dark:border-slate-700 dark:bg-slate-900">
       <div className="flex items-center justify-between border-b border-slate-200 px-2.5 py-2 dark:border-slate-700">
         <span className="font-semibold text-slate-600 dark:text-slate-300">
-          标签页 ({tabs.length})
+          {t("verticalTabs.title", { count: tabs.length })}
         </span>
         <div className="flex items-center gap-0.5">
           <button
-            title="新建标签分组"
+            title={t("verticalTabs.createGroup")}
             onClick={onCreateGroup}
             className="rounded p-1 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"
           >
             <FolderPlus className="h-3.5 w-3.5" />
           </button>
           <button
-            title="新建连接"
+            title={t("verticalTabs.newConnection")}
             onClick={onOpenManager}
             className="rounded p-1 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"
           >
             <Plus className="h-3.5 w-3.5" />
           </button>
           <button
-            title="切换为顶部水平标签栏"
+            title={t("verticalTabs.switchToTopTabs")}
             onClick={onSwitchToTopTabs}
             className="rounded p-1 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"
           >
@@ -167,7 +169,7 @@ export const VerticalTabRail: React.FC<Props> = ({
                 <div className="mt-0.5 space-y-0.5">
                   {members.length === 0 ? (
                     <div className="py-1 pl-6 text-[10px] text-slate-400">
-                      右键标签页可归入此组
+                      {t("verticalTabs.emptyGroupHint")}
                     </div>
                   ) : (
                     members.map((t) => renderItem(t, true))
@@ -180,7 +182,7 @@ export const VerticalTabRail: React.FC<Props> = ({
       </div>
 
       <div className="border-t border-slate-200 px-2.5 py-1.5 text-[10px] text-slate-400 dark:border-slate-700">
-        右键标签页可分屏 / 分组
+        {t("verticalTabs.footerHint")}
       </div>
     </aside>
   );

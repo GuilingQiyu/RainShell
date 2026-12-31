@@ -22,6 +22,7 @@ import { api, isTauriEnv } from "../../services/tauriApi";
 import { useDialog } from "../DialogProvider";
 import { SftpDirectoryTree } from "./SftpDirectoryTree";
 import { SftpFileListView } from "./SftpFileListView";
+import { useI18n } from "../../i18n";
 
 interface Props {
   sessionId: string;
@@ -87,6 +88,7 @@ export const SftpPanel: React.FC<Props> = ({
   treeWidth = 190,
   onChangeTreeWidth,
 }) => {
+  const { t } = useI18n();
   const { prompt, confirm, confirmWithOption } = useDialog();
   const [cwd, setCwd] = useState<string>("/");
   const [pathInput, setPathInput] = useState<string>("/");
@@ -279,7 +281,7 @@ export const SftpPanel: React.FC<Props> = ({
             api
               .sftpUpload(sessionId, localPath, cwd)
               .then(() => loadDir(cwd))
-              .catch((e) => setError(`上传失败: ${e}`));
+              .catch((e) => setError(t("sftp.uploadFailed", { err: String(e) })));
           }
         }
       })
@@ -338,7 +340,7 @@ export const SftpPanel: React.FC<Props> = ({
   };
 
   const handleUploadPick = async () => {
-    const file = await api.pickFile("选择要上传的本地文件");
+    const file = await api.pickFile(t("sftp.pickUploadFile"));
     if (!file) return;
     try {
       await api.sftpUpload(sessionId, file, cwd);
@@ -349,7 +351,7 @@ export const SftpPanel: React.FC<Props> = ({
   };
 
   const handleUploadFolderPick = async () => {
-    const dir = await api.pickDirectory("选择要直接上传的本地文件夹");
+    const dir = await api.pickDirectory(t("sftp.pickUploadFolder"));
     if (!dir) return;
     try {
       await api.sftpUpload(sessionId, dir, cwd);
@@ -361,16 +363,16 @@ export const SftpPanel: React.FC<Props> = ({
 
   const handleUploadPacked = async (pickDir: boolean) => {
     const localPath = pickDir
-      ? await api.pickDirectory("选择要打包上传的文件夹")
-      : await api.pickFile("选择要打包上传的文件");
+      ? await api.pickDirectory(t("sftp.pickPackFolder"))
+      : await api.pickFile(t("sftp.pickPackFile"));
     if (!localPath) return;
 
     const name = localPath.split(/[\\/]/).pop() || localPath;
     const { confirmed, checked } = await confirmWithOption({
-      title: "打包上传 (.tar.gz)",
-      message: `将压缩打包「${name}」后上传至 ${cwd}`,
-      confirmText: "开始上传",
-      checkboxLabel: "上传完成后自动在远端解压并清理 .tar.gz 包",
+      title: t("sftp.packUploadTitle"),
+      message: t("sftp.packUploadMsg", { name, cwd }),
+      confirmText: t("sftp.packUploadConfirm"),
+      checkboxLabel: t("sftp.packUploadAutoExtract"),
       checkboxDefaultChecked: true,
     });
     if (!confirmed) return;
@@ -384,7 +386,7 @@ export const SftpPanel: React.FC<Props> = ({
   };
 
   const handleDownload = async (entry: RemoteFileEntry, customDir?: boolean) => {
-    const targetDir = customDir ? await api.pickDirectory("选择下载文件夹") : downloadDir;
+    const targetDir = customDir ? await api.pickDirectory(t("sftp.pickDownloadDir")) : downloadDir;
     if (!targetDir) return;
     try {
       await api.sftpDownload(sessionId, entry.path, targetDir);
@@ -394,7 +396,7 @@ export const SftpPanel: React.FC<Props> = ({
   };
 
   const handleDownloadPacked = async (entry: RemoteFileEntry, customDir?: boolean) => {
-    const targetDir = customDir ? await api.pickDirectory("选择保存压缩包的目录") : downloadDir;
+    const targetDir = customDir ? await api.pickDirectory(t("sftp.pickDownloadPackedDir")) : downloadDir;
     if (!targetDir) return;
     try {
       await api.sftpDownloadPacked(sessionId, entry.path, targetDir);
@@ -416,8 +418,8 @@ export const SftpPanel: React.FC<Props> = ({
       }
       if (action === "rename") {
         const nextName = await prompt({
-          title: "重命名",
-          label: "请输入新的名称：",
+          title: t("sftp.renameTitle"),
+          label: t("sftp.renameLabel"),
           defaultValue: entry.name,
         });
         if (!nextName?.trim() || nextName.trim() === entry.name) return;
@@ -425,18 +427,21 @@ export const SftpPanel: React.FC<Props> = ({
         await api.sftpFileAction(sessionId, "rename", entry.path, `${parent}/${nextName.trim()}`);
       } else if (action === "chmod") {
         const mode = await prompt({
-          title: "修改权限 (chmod)",
-          label: `为「${entry.name}」设置八进制权限：`,
+          title: t("sftp.chmodTitle"),
+          label: t("sftp.chmodLabel", { name: entry.name }),
           defaultValue: "644",
-          placeholder: "如 755 或 644",
+          placeholder: t("sftp.chmodPlaceholder"),
         });
         if (!mode?.trim()) return;
         await api.sftpFileAction(sessionId, "chmod", entry.path, mode.trim());
       } else if (action === "delete") {
         const ok = await confirm({
-          title: "删除确认",
-          message: `确认永久删除 ${entry.isDir ? "文件夹" : "文件"}「${entry.name}」吗？此操作不可撤销。`,
-          confirmText: "删除",
+          title: t("sftp.deleteTitle"),
+          message: t("sftp.deleteMsg", {
+            kind: entry.isDir ? t("sftp.folderWord") : t("sftp.fileWord"),
+            name: entry.name,
+          }),
+          confirmText: t("common.delete"),
           danger: true,
         });
         if (!ok) return;
@@ -480,7 +485,7 @@ export const SftpPanel: React.FC<Props> = ({
       <div className="flex items-center gap-1.5 border-b border-slate-200 px-2 py-1 dark:border-slate-700">
         {onToggleShowTree && (
           <button
-            title={showTree ? "隐藏左侧目录树" : "显示左侧目录树"}
+            title={showTree ? t("sftp.hideTree") : t("sftp.showTree")}
             onClick={onToggleShowTree}
             className={`rounded p-1 ${
               showTree
@@ -512,7 +517,7 @@ export const SftpPanel: React.FC<Props> = ({
                 : "border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
             }`}
           >
-            历史
+            {t("sftp.historyBtn")}
           </button>
           {pathHistoryOpen && (
             <div className="absolute right-0 top-7 z-40 flex w-72 flex-col overflow-hidden rounded-lg border border-slate-300 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-800">
@@ -523,7 +528,7 @@ export const SftpPanel: React.FC<Props> = ({
                     autoFocus
                     value={pathHistoryFilter}
                     onChange={(e) => setPathHistoryFilter(e.target.value)}
-                    placeholder="搜索已访问路径..."
+                    placeholder={t("sftp.searchHistoryPlaceholder")}
                     className="w-full rounded border border-slate-300 bg-slate-50 py-1 pl-6 pr-6 font-mono text-[11px] outline-none focus:border-sky-500 dark:border-slate-600 dark:bg-slate-900"
                   />
                   {pathHistoryFilter && (
@@ -539,7 +544,7 @@ export const SftpPanel: React.FC<Props> = ({
               <div className="max-h-48 overflow-y-auto p-1">
                 {filteredVisitedPaths.length === 0 ? (
                   <div className="py-3 text-center text-[11px] text-slate-400">
-                    暂无匹配路径
+                    {t("sftp.noMatchingPaths")}
                   </div>
                 ) : (
                   filteredVisitedPaths.map((p) => (
@@ -561,14 +566,14 @@ export const SftpPanel: React.FC<Props> = ({
           )}
         </div>
         <button
-          title="上级目录"
+          title={t("sftp.parentDir")}
           onClick={goParent}
           className="rounded p-1 hover:bg-slate-100 dark:hover:bg-slate-800"
         >
           <ArrowUp className="h-3.5 w-3.5" />
         </button>
         <button
-          title="刷新"
+          title={t("common.refresh")}
           onClick={() => {
             dirCacheRef.current.delete(cwd);
             loadDir(cwd, { bypassCache: true });
@@ -581,8 +586,8 @@ export const SftpPanel: React.FC<Props> = ({
           <button
             title={
               followTerminalCwd
-                ? "终端 cd 目录自动跟随已开启（点击关闭）"
-                : "终端 cd 目录自动跟随已关闭（点击开启）"
+                ? t("sftp.followCwdOn")
+                : t("sftp.followCwdOff")
             }
             onClick={onToggleFollowCwd}
             className={`rounded p-1 ${
@@ -598,10 +603,10 @@ export const SftpPanel: React.FC<Props> = ({
           <div
             className="inline-flex shrink-0 overflow-hidden rounded border border-slate-300 dark:border-slate-600"
             role="group"
-            aria-label="文件列表视图切换"
+            aria-label={t("sftp.viewModeAria")}
           >
             <button
-              title="列表视图"
+              title={t("sftp.listView")}
               onClick={() => onChangeViewMode("list")}
               className={`p-1 transition ${
                 viewMode === "list"
@@ -612,7 +617,7 @@ export const SftpPanel: React.FC<Props> = ({
               <LayoutList className="h-3.5 w-3.5" />
             </button>
             <button
-              title="网格视图"
+              title={t("sftp.gridView")}
               onClick={() => onChangeViewMode("grid")}
               className={`border-l border-slate-300 p-1 transition dark:border-slate-600 ${
                 viewMode === "grid"
@@ -625,13 +630,13 @@ export const SftpPanel: React.FC<Props> = ({
           </div>
         )}
         <button
-          title="新建文件夹"
+          title={t("sftp.newFolder")}
           disabled={!connected}
           onClick={async () => {
             const name = await prompt({
-              title: "新建文件夹",
-              label: `在 ${cwd} 下创建文件夹：`,
-              placeholder: "请输入文件夹名称",
+              title: t("sftp.newFolder"),
+              label: t("sftp.newFolderLabel", { cwd }),
+              placeholder: t("sftp.newFolderPlaceholder"),
             });
             if (!name?.trim()) return;
             const full = cwd === "/" ? `/${name.trim()}` : `${cwd}/${name.trim()}`;
@@ -648,13 +653,13 @@ export const SftpPanel: React.FC<Props> = ({
           <Plus className="h-3.5 w-3.5" />
         </button>
         <button
-          title="新建空文件"
+          title={t("sftp.newFile")}
           disabled={!connected}
           onClick={async () => {
             const name = await prompt({
-              title: "新建空文件",
-              label: `在 ${cwd} 下创建文件：`,
-              placeholder: "请输入文件名称",
+              title: t("sftp.newFile"),
+              label: t("sftp.newFileLabel", { cwd }),
+              placeholder: t("sftp.newFilePlaceholder"),
             });
             if (!name?.trim()) return;
             const full = cwd === "/" ? `/${name.trim()}` : `${cwd}/${name.trim()}`;
@@ -671,31 +676,31 @@ export const SftpPanel: React.FC<Props> = ({
           <FilePlus className="h-3.5 w-3.5" />
         </button>
         <button
-          title="上传文件 (或直接拖拽文件/文件夹到列表)"
+          title={t("sftp.uploadFileTooltip")}
           disabled={!connected}
           onClick={handleUploadPick}
           className="inline-flex items-center gap-1 rounded bg-sky-600 px-2 py-0.5 text-white hover:bg-sky-700 disabled:opacity-40"
         >
           <Upload className="h-3 w-3" />
-          传文件
+          {t("sftp.uploadFileBtn")}
         </button>
         <button
-          title="直接递归上传本地文件夹"
+          title={t("sftp.uploadFolderTooltip")}
           disabled={!connected}
           onClick={handleUploadFolderPick}
           className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-0.5 text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
         >
           <FolderUp className="h-3 w-3 text-amber-500" />
-          传文件夹
+          {t("sftp.uploadFolderBtn")}
         </button>
         <button
-          title="将本地文件夹压缩打包为 .tar.gz 上传（可选自动解压）"
+          title={t("sftp.uploadPackedTooltip")}
           disabled={!connected}
           onClick={() => handleUploadPacked(true)}
           className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-0.5 text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
         >
           <Package className="h-3 w-3 text-violet-500" />
-          打包上传
+          {t("sftp.uploadPackedBtn")}
         </button>
       </div>
 
@@ -732,7 +737,7 @@ export const SftpPanel: React.FC<Props> = ({
             </div>
             <div
               onMouseDown={startTreeResize}
-              title="拖拽调整目录树宽度"
+              title={t("sftp.resizeTreeTooltip")}
               className="flex w-1.5 shrink-0 cursor-col-resize items-center justify-center bg-slate-100 transition hover:bg-sky-400/60 dark:bg-slate-800"
             >
               <span className="h-5 w-0.5 rounded bg-slate-300 dark:bg-slate-600" />
@@ -760,17 +765,17 @@ export const SftpPanel: React.FC<Props> = ({
           {[
             {
               id: "download",
-              label: contextMenu.entry.isDir ? "下载文件夹" : "下载",
+              label: contextMenu.entry.isDir ? t("sftp.ctxDownloadFolder") : t("sftp.ctxDownload"),
               icon: Download,
             },
-            { id: "download_to", label: "下载到..." },
-            { id: "download_packed", label: "打包下载 (.tar.gz)" },
-            { id: "download_packed_to", label: "打包下载到..." },
-            { id: "copy_path", label: "复制完整路径" },
-            { id: "rename", label: "重命名" },
-            { id: "chmod", label: "修改权限 (chmod)" },
-            { id: "tar", label: "远端打包 (.tar.gz)" },
-            { id: "delete", label: "删除", danger: true },
+            { id: "download_to", label: t("sftp.ctxDownloadTo") },
+            { id: "download_packed", label: t("sftp.ctxDownloadPacked") },
+            { id: "download_packed_to", label: t("sftp.ctxDownloadPackedTo") },
+            { id: "copy_path", label: t("sftp.ctxCopyPath") },
+            { id: "rename", label: t("sftp.ctxRename") },
+            { id: "chmod", label: t("sftp.ctxChmod") },
+            { id: "tar", label: t("sftp.ctxRemoteTar") },
+            { id: "delete", label: t("common.delete"), danger: true },
           ].map((m) => (
             <button
               key={m.id}

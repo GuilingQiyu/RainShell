@@ -1,13 +1,16 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { I18nProvider } from "./i18n";
 import { DialogProvider } from "./components/DialogProvider";
 import "./styles/index.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <DialogProvider>
-      <App />
-    </DialogProvider>
+    <I18nProvider>
+      <DialogProvider>
+        <App />
+      </DialogProvider>
+    </I18nProvider>
   </React.StrictMode>
 );

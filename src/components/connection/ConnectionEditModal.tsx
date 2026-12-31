@@ -7,6 +7,7 @@ import type {
   TunnelRule,
 } from "../../types";
 import { api } from "../../services/tauriApi";
+import { useI18n } from "../../i18n";
 
 interface Props {
   editing: ConnectionProfile;
@@ -23,6 +24,7 @@ export const ConnectionEditModal: React.FC<Props> = ({
   onClose,
   onSave,
 }) => {
+  const { t } = useI18n();
   const [editTab, setEditTab] = useState<"ssh" | "advanced" | "proxy" | "tunnels">("ssh");
   const [validationMsg, setValidationMsg] = useState<string | null>(null);
 
@@ -34,18 +36,18 @@ export const ConnectionEditModal: React.FC<Props> = ({
   const handleSave = async () => {
     setValidationMsg(null);
     if (!editing.host.trim()) {
-      setValidationMsg("请填写主机地址");
+      setValidationMsg(t("connEdit.errHostRequired"));
       return;
     }
     if (!editing.username.trim()) {
-      setValidationMsg("请填写用户名");
+      setValidationMsg(t("connEdit.errUserRequired"));
       return;
     }
     if (
       editing.authMethod === "public_key" &&
       !editing.privateKeyPath?.trim()
     ) {
-      setValidationMsg("公钥认证需要选择私钥文件路径");
+      setValidationMsg(t("connEdit.errKeyRequired"));
       return;
     }
     await onSave({
@@ -58,7 +60,7 @@ export const ConnectionEditModal: React.FC<Props> = ({
   const addTunnelRule = () => {
     const rule: TunnelRule = {
       id: crypto.randomUUID(),
-      name: `转发规则 ${editing.tunnels.length + 1}`,
+      name: t("connEdit.tunnelRuleDefaultName", { n: editing.tunnels.length + 1 }),
       tunnelType: "local",
       bindHost: "127.0.0.1",
       bindPort: 8080 + editing.tunnels.length,
@@ -74,7 +76,7 @@ export const ConnectionEditModal: React.FC<Props> = ({
           <div className="flex h-[500px] max-h-[90vh] w-[660px] max-w-[94vw] flex-col overflow-hidden rounded-lg border border-slate-300 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-800">
               <span className="text-sm font-semibold">
-                {editing.id ? `${editing.name} - 编辑` : "新建 SSH 连接"}
+                {editing.id ? t("connEdit.editTitle", { name: editing.name }) : t("connEdit.newTitle")}
               </span>
               <button onClick={() => setEditing(null)} className="rounded p-1 hover:bg-slate-200 dark:hover:bg-slate-700">
                 <X className="h-4 w-4" />
@@ -85,21 +87,21 @@ export const ConnectionEditModal: React.FC<Props> = ({
               {/* Left nav */}
               <div className="w-36 shrink-0 border-r border-slate-200 bg-slate-50 p-2 dark:border-slate-700 dark:bg-slate-800/60">
                 {[
-                  { id: "ssh", label: "SSH 连接" },
-                  { id: "advanced", label: "高级" },
-                  { id: "proxy", label: "代理服务器" },
-                  { id: "tunnels", label: "SSH 端口转发" },
-                ].map((t) => (
+                  { id: "ssh", label: t("connEdit.tabSsh") },
+                  { id: "advanced", label: t("connEdit.tabAdvanced") },
+                  { id: "proxy", label: t("connEdit.tabProxy") },
+                  { id: "tunnels", label: t("connEdit.tabTunnels") },
+                ].map((tabItem) => (
                   <button
-                    key={t.id}
-                    onClick={() => setEditTab(t.id as typeof editTab)}
+                    key={tabItem.id}
+                    onClick={() => setEditTab(tabItem.id as typeof editTab)}
                     className={`mb-1 w-full rounded px-2.5 py-1.5 text-left text-xs ${
-                      editTab === t.id
+                      editTab === tabItem.id
                         ? "bg-sky-600 font-medium text-white"
                         : "text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
                     }`}
                   >
-                    {t.label}
+                    {tabItem.label}
                   </button>
                 ))}
               </div>
@@ -116,14 +118,14 @@ export const ConnectionEditModal: React.FC<Props> = ({
                 {editTab === "ssh" && (
                   <div className="space-y-3">
                     <div className="grid grid-cols-12 items-center gap-2">
-                      <label className="col-span-2 text-right text-slate-500">名称</label>
+                      <label className="col-span-2 text-right text-slate-500">{t("connEdit.nameLabel")}</label>
                       <input
                         value={editing.name}
                         onChange={(e) => setEditing({ ...editing, name: e.target.value })}
-                        placeholder="如 hk.glqyu.cn"
+                        placeholder={t("connEdit.namePlaceholder")}
                         className="col-span-6 rounded border border-slate-300 px-2 py-1 dark:border-slate-600 dark:bg-slate-800"
                       />
-                      <label className="col-span-1 text-right text-slate-500">分组</label>
+                      <label className="col-span-1 text-right text-slate-500">{t("connEdit.folderLabel")}</label>
                       <select
                         value={editing.folderId ?? ""}
                         onChange={(e) =>
@@ -131,7 +133,7 @@ export const ConnectionEditModal: React.FC<Props> = ({
                         }
                         className="col-span-3 rounded border border-slate-300 px-2 py-1 dark:border-slate-600 dark:bg-slate-800"
                       >
-                        <option value="">未分组</option>
+                        <option value="">{t("connEdit.ungrouped")}</option>
                         {folders.map((f) => (
                           <option key={f.id} value={f.id}>
                             {f.name}
@@ -140,14 +142,14 @@ export const ConnectionEditModal: React.FC<Props> = ({
                       </select>
                     </div>
                     <div className="grid grid-cols-12 items-center gap-2">
-                      <label className="col-span-2 text-right text-slate-500">主机</label>
+                      <label className="col-span-2 text-right text-slate-500">{t("connEdit.hostLabel")}</label>
                       <input
                         value={editing.host}
                         onChange={(e) => setEditing({ ...editing, host: e.target.value })}
-                        placeholder="IP 或域名"
+                        placeholder={t("connEdit.hostPlaceholder")}
                         className="col-span-7 rounded border border-slate-300 px-2 py-1 font-mono dark:border-slate-600 dark:bg-slate-800"
                       />
-                      <label className="col-span-1 text-right text-slate-500">端口</label>
+                      <label className="col-span-1 text-right text-slate-500">{t("connEdit.portLabel")}</label>
                       <input
                         type="number"
                         value={editing.port}
@@ -159,10 +161,10 @@ export const ConnectionEditModal: React.FC<Props> = ({
                     </div>
 
                     <div className="border-t border-slate-200 pt-3 dark:border-slate-700">
-                      <div className="mb-2 font-medium text-slate-600 dark:text-slate-300">认证</div>
+                      <div className="mb-2 font-medium text-slate-600 dark:text-slate-300">{t("connEdit.authSection")}</div>
                       <div className="space-y-2.5">
                         <div className="grid grid-cols-12 items-center gap-2">
-                          <label className="col-span-2 text-right text-slate-500">方式</label>
+                          <label className="col-span-2 text-right text-slate-500">{t("connEdit.authMethodLabel")}</label>
                           <select
                             value={editing.authMethod}
                             onChange={(e) =>
@@ -170,13 +172,13 @@ export const ConnectionEditModal: React.FC<Props> = ({
                             }
                             className="col-span-5 rounded border border-slate-300 px-2 py-1 dark:border-slate-600 dark:bg-slate-800"
                           >
-                            <option value="password">密码</option>
-                            <option value="public_key">公钥</option>
+                            <option value="password">{t("connEdit.authPassword")}</option>
+                            <option value="public_key">{t("connEdit.authPublicKey")}</option>
                             <option value="keyboard_interactive">KeyboardInteractive</option>
                           </select>
                         </div>
                         <div className="grid grid-cols-12 items-center gap-2">
-                          <label className="col-span-2 text-right text-slate-500">用户名</label>
+                          <label className="col-span-2 text-right text-slate-500">{t("connEdit.usernameLabel")}</label>
                           <input
                             value={editing.username}
                             onChange={(e) => setEditing({ ...editing, username: e.target.value })}
@@ -185,7 +187,7 @@ export const ConnectionEditModal: React.FC<Props> = ({
                         </div>
                         {editing.authMethod !== "public_key" ? (
                           <div className="grid grid-cols-12 items-center gap-2">
-                            <label className="col-span-2 text-right text-slate-500">密码</label>
+                            <label className="col-span-2 text-right text-slate-500">{t("connEdit.passwordLabel")}</label>
                             <input
                               type="password"
                               value={editing.password ?? ""}
@@ -196,7 +198,7 @@ export const ConnectionEditModal: React.FC<Props> = ({
                         ) : (
                           <>
                             <div className="grid grid-cols-12 items-center gap-2">
-                              <label className="col-span-2 text-right text-slate-500">私钥</label>
+                              <label className="col-span-2 text-right text-slate-500">{t("connEdit.privateKeyLabel")}</label>
                               <input
                                 value={editing.privateKeyPath ?? ""}
                                 onChange={(e) =>
@@ -207,23 +209,23 @@ export const ConnectionEditModal: React.FC<Props> = ({
                               />
                               <button
                                 onClick={async () => {
-                                  const p = await api.pickFile("选择 SSH 私钥文件");
+                                  const p = await api.pickFile(t("connEdit.pickPrivateKey"));
                                   if (p) setEditing({ ...editing, privateKeyPath: p });
                                 }}
                                 className="col-span-2 rounded border border-slate-300 py-1 hover:bg-slate-50 dark:border-slate-600"
                               >
-                                浏览...
+                                {t("common.browse")}
                               </button>
                             </div>
                             <div className="grid grid-cols-12 items-center gap-2">
-                              <label className="col-span-2 text-right text-slate-500">口令</label>
+                              <label className="col-span-2 text-right text-slate-500">{t("connEdit.passphraseLabel")}</label>
                               <input
                                 type="password"
                                 value={editing.privateKeyPassphrase ?? ""}
                                 onChange={(e) =>
                                   setEditing({ ...editing, privateKeyPassphrase: e.target.value })
                                 }
-                                placeholder="私钥无口令可留空"
+                                placeholder={t("connEdit.passphrasePlaceholder")}
                                 className="col-span-10 rounded border border-slate-300 px-2 py-1 dark:border-slate-600 dark:bg-slate-800"
                               />
                             </div>
@@ -233,7 +235,7 @@ export const ConnectionEditModal: React.FC<Props> = ({
                     </div>
 
                     <div className="grid grid-cols-12 items-start gap-2 pt-2">
-                      <label className="col-span-2 pt-1 text-right text-slate-500">备注</label>
+                      <label className="col-span-2 pt-1 text-right text-slate-500">{t("connEdit.remarkLabel")}</label>
                       <textarea
                         rows={2}
                         value={editing.remark}
@@ -247,7 +249,7 @@ export const ConnectionEditModal: React.FC<Props> = ({
                 {editTab === "advanced" && (
                   <div className="space-y-3">
                     <div className="grid grid-cols-12 items-center gap-2">
-                      <label className="col-span-3 text-right text-slate-500">字符编码</label>
+                      <label className="col-span-3 text-right text-slate-500">{t("connEdit.charsetLabel")}</label>
                       <select
                         value={editing.advanced.charset}
                         onChange={(e) =>
@@ -263,7 +265,7 @@ export const ConnectionEditModal: React.FC<Props> = ({
                       </select>
                     </div>
                     <div className="grid grid-cols-12 items-center gap-2">
-                      <label className="col-span-3 text-right text-slate-500">登录时执行命令</label>
+                      <label className="col-span-3 text-right text-slate-500">{t("connEdit.startupCmdLabel")}</label>
                       <input
                         value={editing.advanced.startupCommand}
                         onChange={(e) =>
@@ -272,12 +274,12 @@ export const ConnectionEditModal: React.FC<Props> = ({
                             advanced: { ...editing.advanced, startupCommand: e.target.value },
                           })
                         }
-                        placeholder="如 cd /srv && ls"
+                        placeholder={t("connEdit.startupCmdPlaceholder")}
                         className="col-span-9 rounded border border-slate-300 px-2 py-1 font-mono dark:border-slate-600 dark:bg-slate-800"
                       />
                     </div>
                     <div className="grid grid-cols-12 items-center gap-2">
-                      <label className="col-span-3 text-right text-slate-500">心跳间隔(秒)</label>
+                      <label className="col-span-3 text-right text-slate-500">{t("connEdit.keepaliveLabel")}</label>
                       <input
                         type="number"
                         value={editing.advanced.keepaliveIntervalSecs}
@@ -305,7 +307,7 @@ export const ConnectionEditModal: React.FC<Props> = ({
                             })
                           }
                         />
-                        无权限或受限主机禁用左侧性能监控采集
+                        {t("connEdit.disableMonitorLabel")}
                       </label>
                     </div>
                   </div>
@@ -324,10 +326,10 @@ export const ConnectionEditModal: React.FC<Props> = ({
                           })
                         }
                       />
-                      启用代理服务器（适配本地 Mihomo / Clash SOCKS5 或 HTTP 代理）
+                      {t("connEdit.enableProxyLabel")}
                     </label>
                     <div className="grid grid-cols-12 items-center gap-2">
-                      <label className="col-span-2 text-right text-slate-500">类型</label>
+                      <label className="col-span-2 text-right text-slate-500">{t("connEdit.proxyTypeLabel")}</label>
                       <select
                         value={editing.proxy.proxyType}
                         onChange={(e) =>
@@ -346,7 +348,7 @@ export const ConnectionEditModal: React.FC<Props> = ({
                       </select>
                     </div>
                     <div className="grid grid-cols-12 items-center gap-2">
-                      <label className="col-span-2 text-right text-slate-500">代理主机</label>
+                      <label className="col-span-2 text-right text-slate-500">{t("connEdit.proxyHostLabel")}</label>
                       <input
                         value={editing.proxy.host}
                         onChange={(e) =>
@@ -355,7 +357,7 @@ export const ConnectionEditModal: React.FC<Props> = ({
                         placeholder="127.0.0.1"
                         className="col-span-6 rounded border border-slate-300 px-2 py-1 font-mono dark:border-slate-600 dark:bg-slate-800"
                       />
-                      <label className="col-span-1 text-right text-slate-500">端口</label>
+                      <label className="col-span-1 text-right text-slate-500">{t("connEdit.portLabel")}</label>
                       <input
                         type="number"
                         value={editing.proxy.port}
@@ -369,7 +371,7 @@ export const ConnectionEditModal: React.FC<Props> = ({
                       />
                     </div>
                     <div className="grid grid-cols-12 items-center gap-2">
-                      <label className="col-span-2 text-right text-slate-500">用户名</label>
+                      <label className="col-span-2 text-right text-slate-500">{t("connEdit.usernameLabel")}</label>
                       <input
                         value={editing.proxy.username ?? ""}
                         onChange={(e) =>
@@ -378,10 +380,10 @@ export const ConnectionEditModal: React.FC<Props> = ({
                             proxy: { ...editing.proxy, username: e.target.value },
                           })
                         }
-                        placeholder="可选"
+                        placeholder={t("common.optional")}
                         className="col-span-4 rounded border border-slate-300 px-2 py-1 dark:border-slate-600 dark:bg-slate-800"
                       />
-                      <label className="col-span-2 text-right text-slate-500">密码</label>
+                      <label className="col-span-2 text-right text-slate-500">{t("connEdit.passwordLabel")}</label>
                       <input
                         type="password"
                         value={editing.proxy.password ?? ""}
@@ -391,7 +393,7 @@ export const ConnectionEditModal: React.FC<Props> = ({
                             proxy: { ...editing.proxy, password: e.target.value },
                           })
                         }
-                        placeholder="可选"
+                        placeholder={t("common.optional")}
                         className="col-span-4 rounded border border-slate-300 px-2 py-1 dark:border-slate-600 dark:bg-slate-800"
                       />
                     </div>
@@ -403,22 +405,22 @@ export const ConnectionEditModal: React.FC<Props> = ({
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="font-medium text-slate-800 dark:text-slate-100">
-                          SSH 端口转发
+                          {t("connEdit.tunnelsTitle")}
                         </div>
                         <div className="mt-0.5 text-[11px] text-slate-500">
-                          将本机（客户端）监听端口的流量经由当前 SSH 服务端转发至远端可见目标
+                          {t("connEdit.tunnelsDesc")}
                         </div>
                       </div>
                       <button
                         onClick={addTunnelRule}
                         className="shrink-0 rounded bg-sky-600 px-2.5 py-1 text-white hover:bg-sky-700"
                       >
-                        + 添加规则
+                        {t("connEdit.addRuleBtn")}
                       </button>
                     </div>
                     {editing.tunnels.length === 0 ? (
                       <div className="rounded border border-dashed border-slate-300 p-6 text-center text-slate-400 dark:border-slate-700">
-                        暂无 SSH 端口转发规则
+                        {t("connEdit.noTunnels")}
                       </div>
                     ) : (
                       <div className="space-y-2.5">
@@ -438,7 +440,7 @@ export const ConnectionEditModal: React.FC<Props> = ({
                                     setEditing({ ...editing, tunnels: next });
                                   }}
                                 />
-                                <span>启用</span>
+                                <span>{t("common.enable")}</span>
                               </label>
                               <input
                                 value={rule.name}
@@ -447,7 +449,7 @@ export const ConnectionEditModal: React.FC<Props> = ({
                                   next[idx] = { ...rule, name: e.target.value };
                                   setEditing({ ...editing, tunnels: next });
                                 }}
-                                placeholder="规则名称"
+                                placeholder={t("connEdit.ruleNamePlaceholder")}
                                 className="flex-1 rounded border border-slate-300 px-1.5 py-0.5 dark:border-slate-600 dark:bg-slate-800"
                               />
                               <select
@@ -462,8 +464,8 @@ export const ConnectionEditModal: React.FC<Props> = ({
                                 }}
                                 className="rounded border border-slate-300 px-1.5 py-0.5 dark:border-slate-600 dark:bg-slate-800"
                               >
-                                <option value="local">本地转发 (-L)：本机 → 远端目标</option>
-                                <option value="dynamic">动态代理 (-D)：本机 SOCKS5 → 经由远端访问</option>
+                                <option value="local">{t("connEdit.tunnelLocalOpt")}</option>
+                                <option value="dynamic">{t("connEdit.tunnelDynamicOpt")}</option>
                               </select>
                               <button
                                 onClick={() =>
@@ -474,13 +476,13 @@ export const ConnectionEditModal: React.FC<Props> = ({
                                 }
                                 className="text-rose-500 hover:underline"
                               >
-                                删除
+                                {t("common.delete")}
                               </button>
                             </div>
                             <div className="grid grid-cols-12 items-end gap-1.5">
                               <div className="col-span-3">
                                 <label className="mb-0.5 block text-[10px] text-slate-400">
-                                  本机监听地址
+                                  {t("connEdit.bindHostLabel")}
                                 </label>
                                 <input
                                   value={rule.bindHost}
@@ -495,7 +497,7 @@ export const ConnectionEditModal: React.FC<Props> = ({
                               </div>
                               <div className="col-span-2">
                                 <label className="mb-0.5 block text-[10px] text-slate-400">
-                                  本机端口
+                                  {t("connEdit.bindPortLabel")}
                                 </label>
                                 <input
                                   type="number"
@@ -512,13 +514,13 @@ export const ConnectionEditModal: React.FC<Props> = ({
                               <span className="col-span-1 pb-1 text-center font-bold text-sky-500">→</span>
                               {rule.tunnelType === "dynamic" ? (
                                 <div className="col-span-6 pb-1 text-[11px] text-slate-400">
-                                  客户端连接本机 SOCKS5 代理，由 SSH 服务端动态转发
+                                  {t("connEdit.dynamicHint")}
                                 </div>
                               ) : (
                                 <>
                                   <div className="col-span-4">
                                     <label className="mb-0.5 block text-[10px] text-slate-400">
-                                      远端可见目标主机
+                                      {t("connEdit.targetHostLabel")}
                                     </label>
                                     <input
                                       value={rule.targetHost}
@@ -527,13 +529,13 @@ export const ConnectionEditModal: React.FC<Props> = ({
                                         next[idx] = { ...rule, targetHost: e.target.value };
                                         setEditing({ ...editing, tunnels: next });
                                       }}
-                                      placeholder="127.0.0.1（远端自身）"
+                                      placeholder={t("connEdit.targetHostPlaceholder")}
                                       className="w-full rounded border border-slate-300 px-1.5 py-0.5 font-mono dark:border-slate-600 dark:bg-slate-800"
                                     />
                                   </div>
                                   <div className="col-span-2">
                                     <label className="mb-0.5 block text-[10px] text-slate-400">
-                                      远端目标端口
+                                      {t("connEdit.targetPortLabel")}
                                     </label>
                                     <input
                                       type="number"
@@ -552,8 +554,16 @@ export const ConnectionEditModal: React.FC<Props> = ({
                             </div>
                             <div className="rounded bg-slate-50 px-2 py-1 font-mono text-[10px] text-slate-500 dark:bg-slate-800/70 dark:text-slate-400">
                               {rule.tunnelType === "dynamic"
-                                ? `本机开启 SOCKS5 代理 ${rule.bindHost || "127.0.0.1"}:${rule.bindPort} → 流量经由 SSH 服务端动态访问外部目标`
-                                : `访问本机 ${rule.bindHost || "127.0.0.1"}:${rule.bindPort} → 经由 SSH 服务端转发至远端 ${rule.targetHost || "127.0.0.1"}:${rule.targetPort}`}
+                                ? t("connEdit.dynamicSummary", {
+                                    bindHost: rule.bindHost || "127.0.0.1",
+                                    bindPort: rule.bindPort,
+                                  })
+                                : t("connEdit.localSummary", {
+                                    bindHost: rule.bindHost || "127.0.0.1",
+                                    bindPort: rule.bindPort,
+                                    targetHost: rule.targetHost || "127.0.0.1",
+                                    targetPort: rule.targetPort,
+                                  })}
                             </div>
                           </div>
                         ))}
@@ -569,13 +579,13 @@ export const ConnectionEditModal: React.FC<Props> = ({
                 onClick={() => setEditing(null)}
                 className="rounded border border-slate-300 px-3.5 py-1 text-xs hover:bg-slate-100 dark:border-slate-600"
               >
-                取消
+                {t("common.cancel")}
               </button>
               <button
                 onClick={handleSave}
                 className="rounded bg-sky-600 px-4 py-1 text-xs font-medium text-white hover:bg-sky-700"
               >
-                确定
+                {t("common.confirm")}
               </button>
             </div>
           </div>

@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { AlertTriangle, HelpCircle, Pencil, X } from "lucide-react";
+import { useI18n } from "../i18n";
 
 export interface PromptOptions {
   title: string;
@@ -53,6 +54,7 @@ type ActiveDialog =
     };
 
 export const DialogProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { t } = useI18n();
   const [dialog, setDialog] = useState<ActiveDialog | null>(null);
   const [inputVal, setInputVal] = useState("");
   const [checked, setChecked] = useState(false);
@@ -199,7 +201,7 @@ export const DialogProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   onClick={handleClose}
                   className="rounded-lg border border-slate-300 px-3.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800"
                 >
-                  {dialog.kind === "confirm" ? dialog.opts.cancelText ?? "取消" : "取消"}
+                  {dialog.kind === "confirm" ? dialog.opts.cancelText ?? t("common.cancel") : t("common.cancel")}
                 </button>
                 <button
                   type="submit"
@@ -209,7 +211,7 @@ export const DialogProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                       : "bg-sky-600 hover:bg-sky-700"
                   }`}
                 >
-                  {dialog.opts.confirmText ?? "确定"}
+                  {dialog.opts.confirmText ?? t("common.confirm")}
                 </button>
               </div>
             </form>

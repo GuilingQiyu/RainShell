@@ -3,12 +3,14 @@ import { RefreshCw, Route, ShieldAlert, ShieldCheck, Network } from "lucide-reac
 import type { LocalNetworkInterface, TracerouteReport } from "../types";
 import { api } from "../services/tauriApi";
 import { useDialog } from "./DialogProvider";
+import { useI18n } from "../i18n";
 
 interface Props {
   targetHost: string;
 }
 
 export const TracerouteTab: React.FC<Props> = ({ targetHost }) => {
+  const { t } = useI18n();
   const { confirm } = useDialog();
   const [interfaces, setInterfaces] = useState<LocalNetworkInterface[]>([]);
   const [selectedIface, setSelectedIface] = useState<string>("");
@@ -42,12 +44,11 @@ export const TracerouteTab: React.FC<Props> = ({ targetHost }) => {
 
         if (res.needsElevation && !elevated) {
           const ok = await confirm({
-            title: "需要管理员权限以完成路由追踪",
+            title: t("traceroute.elevateModalTitle"),
             message:
-              res.elevationReason ||
-              "绑定指定网卡或使用原始 ICMP 套接字进行路由追踪需要系统管理员授权。是否立即弹出系统提权确认并重新追踪？",
-            confirmText: "申请提权并重新追踪",
-            cancelText: "暂不提权",
+              res.elevationReason || t("traceroute.elevateModalDefaultMsg"),
+            confirmText: t("traceroute.elevateModalConfirm"),
+            cancelText: t("traceroute.elevateModalCancel"),
           });
           if (ok) {
             await run(iface, true);
@@ -60,7 +61,7 @@ export const TracerouteTab: React.FC<Props> = ({ targetHost }) => {
         setLoading(false);
       }
     },
-    [targetHost, selectedIface, confirm]
+    [targetHost, selectedIface, confirm, t]
   );
 
   useEffect(() => {
@@ -76,12 +77,12 @@ export const TracerouteTab: React.FC<Props> = ({ targetHost }) => {
         <div className="flex flex-wrap items-center gap-2">
           <Route className="h-4 w-4 text-sky-600" />
           <span className="font-semibold">
-            路由追踪: {targetHost} {report ? `(${report.resolvedIp})` : ""}
+            {t("traceroute.title", { host: targetHost })} {report ? `(${report.resolvedIp})` : ""}
           </span>
           {report && (
             <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
               {report.elevated && <ShieldCheck className="h-3 w-3 text-emerald-500" />}
-              引擎: {report.method}
+              {t("traceroute.engine", { method: report.method })}
             </span>
           )}
         </div>
@@ -89,7 +90,7 @@ export const TracerouteTab: React.FC<Props> = ({ targetHost }) => {
         <div className="flex flex-wrap items-center gap-2">
           <label className="inline-flex items-center gap-1 text-slate-500">
             <Network className="h-3.5 w-3.5" />
-            <span>网卡:</span>
+            <span>{t("traceroute.interfaceLabel")}</span>
             <select
               disabled={loading}
               value={selectedIface}
@@ -101,12 +102,12 @@ export const TracerouteTab: React.FC<Props> = ({ targetHost }) => {
               }}
               className="max-w-[240px] rounded border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
             >
-              <option value="">自动（系统默认路由）</option>
+              <option value="">{t("traceroute.autoDefaultRoute")}</option>
               {interfaces.map((nic) => (
                 <option key={nic.name} value={nic.name}>
                   {nic.name}
                   {nic.ipv4 ? ` (${nic.ipv4})` : nic.ipv6 ? ` (${nic.ipv6})` : ""}
-                  {nic.isDefault ? " · 默认" : nic.isVirtual ? " · 虚拟/TUN" : ""}
+                  {nic.isDefault ? t("traceroute.ifaceDefault") : nic.isVirtual ? t("traceroute.ifaceVirtual") : ""}
                 </option>
               ))}
             </select>
@@ -114,11 +115,11 @@ export const TracerouteTab: React.FC<Props> = ({ targetHost }) => {
           <button
             disabled={loading}
             onClick={() => run(selectedIface, true)}
-            title="使用系统管理员授权（Polkit / pkexec）执行 ICMP / 网卡绑定追踪"
+            title={t("traceroute.elevateTooltip")}
             className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2.5 py-1 text-amber-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300"
           >
             <ShieldAlert className="h-3.5 w-3.5" />
-            提权追踪
+            {t("traceroute.elevateBtn")}
           </button>
           <button
             disabled={loading}
@@ -126,7 +127,7 @@ export const TracerouteTab: React.FC<Props> = ({ targetHost }) => {
             className="inline-flex items-center gap-1 rounded bg-sky-600 px-2.5 py-1 text-white hover:bg-sky-700 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            {loading ? "追踪中..." : "重新追踪"}
+            {loading ? t("traceroute.runningBtn") : t("traceroute.rerunBtn")}
           </button>
         </div>
       </div>
@@ -145,7 +146,7 @@ export const TracerouteTab: React.FC<Props> = ({ targetHost }) => {
             onClick={() => run(selectedIface, true)}
             className="shrink-0 rounded bg-amber-600 px-2.5 py-0.5 font-medium text-white hover:bg-amber-700"
           >
-            立即提权追踪
+            {t("traceroute.elevateNowBtn")}
           </button>
         </div>
       )}
@@ -154,11 +155,11 @@ export const TracerouteTab: React.FC<Props> = ({ targetHost }) => {
         <table className="w-full border-collapse text-left">
           <thead className="sticky top-0 bg-slate-50 text-slate-500 dark:bg-slate-800">
             <tr>
-              <th className="w-12 px-3 py-1.5">跳数</th>
+              <th className="w-12 px-3 py-1.5">{t("traceroute.colHop")}</th>
               <th className="px-2 py-1.5">IP</th>
-              <th className="px-2 py-1.5 text-right">延迟 (ms)</th>
-              <th className="px-2 py-1.5 text-right">丢包%</th>
-              <th className="px-2 py-1.5">地理位置 / 运营商</th>
+              <th className="px-2 py-1.5 text-right">{t("traceroute.colRtt")}</th>
+              <th className="px-2 py-1.5 text-right">{t("traceroute.colLoss")}</th>
+              <th className="px-2 py-1.5">{t("traceroute.colGeo")}</th>
               <th className="px-2 py-1.5">ASN</th>
             </tr>
           </thead>
@@ -181,10 +182,10 @@ export const TracerouteTab: React.FC<Props> = ({ targetHost }) => {
 
       <div className="h-32 overflow-y-auto border-t border-slate-200 bg-slate-50 p-3 font-mono text-[11px] dark:border-slate-700 dark:bg-slate-800/60">
         <div className="mb-1 font-sans font-semibold text-slate-600 dark:text-slate-300">
-          目标主机 RDAP / WHOIS 归属信息
+          {t("traceroute.whoisTitle")}
         </div>
         <pre className="whitespace-pre-wrap text-slate-700 dark:text-slate-300">
-          {report?.whoisSummary || "正在查询 RDAP 归属信息..."}
+          {report?.whoisSummary || t("traceroute.whoisLoading")}
         </pre>
       </div>
     </div>

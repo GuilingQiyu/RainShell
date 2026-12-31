@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { X, Gauge, Play, Square } from "lucide-react";
 import type { SpeedTestProgress } from "../types";
 import { api, formatMbps, formatSpeed } from "../services/tauriApi";
+import { useI18n } from "../i18n";
 
 interface Props {
   open: boolean;
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export const SpeedTestModal: React.FC<Props> = ({ open, sessionId, hostLabel, onClose }) => {
+  const { t } = useI18n();
   const [sizeMb, setSizeMb] = useState(16);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<SpeedTestProgress | null>(null);
@@ -65,7 +67,7 @@ export const SpeedTestModal: React.FC<Props> = ({ open, sessionId, hostLabel, on
         <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-800">
           <span className="flex items-center gap-1.5 text-sm font-semibold">
             <Gauge className="h-4 w-4 text-sky-600" />
-            SSH 双向测速 - {hostLabel}
+            {t("speedtest.title", { host: hostLabel })}
           </span>
           <button onClick={handleClose} className="rounded p-1 hover:bg-slate-200 dark:hover:bg-slate-700">
             <X className="h-4 w-4" />
@@ -74,7 +76,7 @@ export const SpeedTestModal: React.FC<Props> = ({ open, sessionId, hostLabel, on
 
         <div className="space-y-4 p-4 text-xs">
           <div className="flex items-center justify-between">
-            <span className="text-slate-500">测试数据量（不可压缩内存流，不写磁盘）</span>
+            <span className="text-slate-500">{t("speedtest.dataSizeLabel")}</span>
             <select
               disabled={running}
               value={sizeMb}
@@ -89,7 +91,7 @@ export const SpeedTestModal: React.FC<Props> = ({ open, sessionId, hostLabel, on
 
           <div className="rounded-md bg-emerald-50 p-3 dark:bg-emerald-950/40">
             <div className="mb-1 flex justify-between font-medium text-emerald-700 dark:text-emerald-300">
-              <span>下载速率 (Server → Local)</span>
+              <span>{t("speedtest.downloadSpeed")}</span>
               <span className="font-mono">
                 {progress ? `${formatSpeed(progress.downloadBps)} (${formatMbps(progress.downloadBps)})` : "- /s"}
               </span>
@@ -98,7 +100,7 @@ export const SpeedTestModal: React.FC<Props> = ({ open, sessionId, hostLabel, on
 
           <div className="rounded-md bg-amber-50 p-3 dark:bg-amber-950/40">
             <div className="mb-1 flex justify-between font-medium text-amber-700 dark:text-amber-300">
-              <span>上传速率 (Local → Server)</span>
+              <span>{t("speedtest.uploadSpeed")}</span>
               <span className="font-mono">
                 {progress ? `${formatSpeed(progress.uploadBps)} (${formatMbps(progress.uploadBps)})` : "- /s"}
               </span>
@@ -122,7 +124,7 @@ export const SpeedTestModal: React.FC<Props> = ({ open, sessionId, hostLabel, on
                 className="inline-flex items-center gap-1.5 rounded border border-rose-300 bg-rose-50 px-3 py-1.5 font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
               >
                 <Square className="h-3 w-3 fill-current" />
-                停止测速
+                {t("speedtest.stopBtn")}
               </button>
             )}
             <button
@@ -131,7 +133,7 @@ export const SpeedTestModal: React.FC<Props> = ({ open, sessionId, hostLabel, on
               className="inline-flex items-center gap-1.5 rounded bg-sky-600 px-4 py-1.5 font-medium text-white hover:bg-sky-700 disabled:opacity-50"
             >
               <Play className="h-3.5 w-3.5" />
-              {running ? "测速中..." : "开始测速"}
+              {running ? t("speedtest.runningBtn") : t("speedtest.startBtn")}
             </button>
           </div>
         </div>

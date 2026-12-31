@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import type { AppSettings } from "../../types";
 import { api } from "../../services/tauriApi";
+import { useI18n, normalizeAppLanguage } from "../../i18n";
 import {
   DEFAULT_DISPLAY_ITEMS,
   DEFAULT_TERMINAL_APPEARANCE,
@@ -32,6 +33,7 @@ type SettingsTab = "theme" | "terminal" | "display" | "behavior" | "about";
 function buildDraftFromSettings(settings: AppSettings): AppSettings {
   return {
     ...settings,
+    language: normalizeAppLanguage(settings.language),
     uiColorTheme: settings.uiColorTheme ?? "ocean",
     uiFontFamily: settings.uiFontFamily ?? UI_FONT_PRESETS[0].value,
     uiFontSize: settings.uiFontSize ?? 13,
@@ -58,6 +60,7 @@ function buildDraftFromSettings(settings: AppSettings): AppSettings {
 }
 
 export const SettingsModal: React.FC<Props> = ({ open, settings, onSave, onClose }) => {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<SettingsTab>("theme");
   const [draft, setDraft] = useState<AppSettings>(() => buildDraftFromSettings(settings));
   const [previewWallpaper, setPreviewWallpaper] = useState<string | null>(null);
@@ -111,7 +114,7 @@ export const SettingsModal: React.FC<Props> = ({ open, settings, onSave, onClose
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-800">
-          <span className="text-sm font-semibold">RainShell 设置</span>
+          <span className="text-sm font-semibold">{t("settings.title")}</span>
           <button
             onClick={onClose}
             className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200"
@@ -123,11 +126,11 @@ export const SettingsModal: React.FC<Props> = ({ open, settings, onSave, onClose
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <nav className="w-44 shrink-0 border-r border-slate-200 bg-slate-50/70 p-2 text-xs dark:border-slate-700 dark:bg-slate-800/40">
             {[
-              { id: "theme", label: "外观与主题", icon: Palette },
-              { id: "terminal", label: "终端与背景", icon: TerminalIcon },
-              { id: "display", label: "界面展示项", icon: LayoutGrid },
-              { id: "behavior", label: "行为与传输", icon: SlidersHorizontal },
-              { id: "about", label: "关于", icon: Info },
+              { id: "theme", label: t("settings.tabTheme"), icon: Palette },
+              { id: "terminal", label: t("settings.tabTerminal"), icon: TerminalIcon },
+              { id: "display", label: t("settings.tabDisplay"), icon: LayoutGrid },
+              { id: "behavior", label: t("settings.tabBehavior"), icon: SlidersHorizontal },
+              { id: "about", label: t("settings.tabAbout"), icon: Info },
             ].map((item) => {
               const Icon = item.icon;
               return (
@@ -174,7 +177,7 @@ export const SettingsModal: React.FC<Props> = ({ open, settings, onSave, onClose
             onClick={onClose}
             className="rounded-lg border border-slate-300 px-4 py-1.5 hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-700"
           >
-            {activeTab === "about" ? "关闭" : "取消"}
+            {activeTab === "about" ? t("common.close") : t("common.cancel")}
           </button>
           <button
             onClick={async () => {
@@ -183,7 +186,7 @@ export const SettingsModal: React.FC<Props> = ({ open, settings, onSave, onClose
             }}
             className="rounded-lg bg-sky-600 px-5 py-1.5 font-medium text-white hover:bg-sky-700"
           >
-            保存设置
+            {t("settings.saveButton")}
           </button>
         </div>
       </div>

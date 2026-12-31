@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { AuthMethod, ConnectionProfile, TunnelRule } from "../../types";
 import { api, isTauriEnv } from "../../services/tauriApi";
+import { useI18n } from "../../i18n";
 
 interface Props {
   open: boolean;
@@ -78,7 +79,7 @@ function parseLocalForwardSpec(
     if (!bindPort || !targetHost || !targetPort) return null;
     return {
       id: `temp-fwd-${index}-${bindPort}-${targetPort}`,
-      name: `本地转发 ${bindPort}→${targetPort}`,
+      name: `Local ${bindPort}→${targetPort}`,
       tunnelType: "local",
       bindHost: gatewayPorts ? "0.0.0.0" : "127.0.0.1",
       bindPort,
@@ -95,7 +96,7 @@ function parseLocalForwardSpec(
     if (!bindPort || !targetHost || !targetPort) return null;
     return {
       id: `temp-fwd-${index}-${bindPort}-${targetPort}`,
-      name: `本地转发 ${bindPort}→${targetPort}`,
+      name: `Local ${bindPort}→${targetPort}`,
       tunnelType: "local",
       bindHost,
       bindPort,
@@ -118,7 +119,7 @@ function parseDynamicForwardSpec(
     if (!bindPort) return null;
     return {
       id: `temp-dyn-${index}-${bindPort}`,
-      name: `动态 SOCKS5 :${bindPort}`,
+      name: `SOCKS5 :${bindPort}`,
       tunnelType: "dynamic",
       bindHost: gatewayPorts ? "0.0.0.0" : "127.0.0.1",
       bindPort,
@@ -133,7 +134,7 @@ function parseDynamicForwardSpec(
     if (!bindPort) return null;
     return {
       id: `temp-dyn-${index}-${bindPort}`,
-      name: `动态 SOCKS5 :${bindPort}`,
+      name: `SOCKS5 :${bindPort}`,
       tunnelType: "dynamic",
       bindHost,
       bindPort,
@@ -384,6 +385,7 @@ export const QuickConnectModal: React.FC<Props> = ({
   onClose,
   onConnectTemporary,
 }) => {
+  const { t } = useI18n();
   const [quickInput, setQuickInput] = useState("");
   const [host, setHost] = useState("");
   const [port, setPort] = useState(22);
@@ -485,7 +487,7 @@ export const QuickConnectModal: React.FC<Props> = ({
       ...prev,
       {
         id: `temp-fwd-${crypto.randomUUID()}`,
-        name: `转发规则 ${prev.length + 1}`,
+        name: t("connEdit.tunnelRuleDefaultName", { n: prev.length + 1 }),
         tunnelType: "local",
         bindHost: "127.0.0.1",
         bindPort: 9091 + prev.length,
@@ -503,15 +505,15 @@ export const QuickConnectModal: React.FC<Props> = ({
     const trimmedHost = host.trim();
     const trimmedUser = username.trim();
     if (!trimmedHost) {
-      setErrorMsg("请输入主机地址（IP 或域名）");
+      setErrorMsg(t("quickConnect.errHostRequired"));
       return;
     }
     if (!trimmedUser) {
-      setErrorMsg("请输入用户名");
+      setErrorMsg(t("quickConnect.errUserRequired"));
       return;
     }
     if (authMethod === "public_key" && !privateKeyPath.trim()) {
-      setErrorMsg("请选择私钥文件路径");
+      setErrorMsg(t("quickConnect.errKeyRequired"));
       return;
     }
 
@@ -527,7 +529,7 @@ export const QuickConnectModal: React.FC<Props> = ({
       privateKeyPath: authMethod === "public_key" ? privateKeyPath.trim() : "",
       privateKeyPassphrase:
         authMethod === "public_key" ? privateKeyPassphrase : "",
-      remark: "临时连接（未保存）",
+      remark: t("quickConnect.tempRemark"),
       proxy: {
         enabled: proxyEnabled && Boolean(proxyHost.trim()),
         proxyType,
@@ -569,7 +571,7 @@ export const QuickConnectModal: React.FC<Props> = ({
         <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-800">
           <div className="flex items-center gap-2">
             <Zap className="h-4 w-4 text-amber-500" />
-            <span className="text-sm font-semibold">临时 SSH 连接</span>
+            <span className="text-sm font-semibold">{t("quickConnect.title")}</span>
           </div>
           <button
             type="button"
@@ -590,34 +592,34 @@ export const QuickConnectModal: React.FC<Props> = ({
 
           <div>
             <label className="mb-1 block text-[11px] font-medium text-slate-500">
-              快捷解析（支持完整 ssh 命令，含 -L / -D / -N / -o / -p / -i）
+              {t("quickConnect.quickParseLabel")}
             </label>
             <input
               autoFocus
               value={quickInput}
               onChange={(e) => applyQuickInput(e.target.value)}
-              placeholder="如：ssh -N -L 9091:127.0.0.1:9091 -o ServerAliveInterval=60 user@host"
+              placeholder={t("quickConnect.quickParsePlaceholder")}
               className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono outline-none focus:border-sky-500 dark:border-slate-600 dark:bg-slate-800"
             />
             {matchedSavedName && (
               <div className="mt-1 text-[11px] text-emerald-600 dark:text-emerald-400">
-                已自动复用已存连接「{matchedSavedName}」的端口与认证信息（本次仍作为临时会话连接，不会修改原配置）
+                {t("quickConnect.matchedSavedHint", { name: matchedSavedName })}
               </div>
             )}
           </div>
 
           <div className="grid grid-cols-12 gap-2">
             <div className="col-span-9">
-              <label className="mb-1 block text-[11px] text-slate-500">主机地址</label>
+              <label className="mb-1 block text-[11px] text-slate-500">{t("quickConnect.hostLabel")}</label>
               <input
                 value={host}
                 onChange={(e) => setHost(e.target.value)}
-                placeholder="IP 或域名"
+                placeholder={t("quickConnect.hostPlaceholder")}
                 className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono outline-none focus:border-sky-500 dark:border-slate-600 dark:bg-slate-800"
               />
             </div>
             <div className="col-span-3">
-              <label className="mb-1 block text-[11px] text-slate-500">端口</label>
+              <label className="mb-1 block text-[11px] text-slate-500">{t("quickConnect.portLabel")}</label>
               <input
                 type="number"
                 value={port}
@@ -629,7 +631,7 @@ export const QuickConnectModal: React.FC<Props> = ({
 
           <div className="grid grid-cols-12 gap-2">
             <div className="col-span-6">
-              <label className="mb-1 block text-[11px] text-slate-500">用户名</label>
+              <label className="mb-1 block text-[11px] text-slate-500">{t("quickConnect.usernameLabel")}</label>
               <input
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
@@ -638,27 +640,27 @@ export const QuickConnectModal: React.FC<Props> = ({
               />
             </div>
             <div className="col-span-6">
-              <label className="mb-1 block text-[11px] text-slate-500">认证方式</label>
+              <label className="mb-1 block text-[11px] text-slate-500">{t("quickConnect.authMethodLabel")}</label>
               <select
                 value={authMethod}
                 onChange={(e) => setAuthMethod(e.target.value as AuthMethod)}
                 className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 outline-none focus:border-sky-500 dark:border-slate-600 dark:bg-slate-800"
               >
-                <option value="password">密码</option>
-                <option value="public_key">公钥私钥</option>
-                <option value="keyboard_interactive">键盘交互</option>
+                <option value="password">{t("quickConnect.authPassword")}</option>
+                <option value="public_key">{t("quickConnect.authPublicKey")}</option>
+                <option value="keyboard_interactive">{t("quickConnect.authInteractive")}</option>
               </select>
             </div>
           </div>
 
           {authMethod === "password" && (
             <div>
-              <label className="mb-1 block text-[11px] text-slate-500">密码</label>
+              <label className="mb-1 block text-[11px] text-slate-500">{t("quickConnect.passwordLabel")}</label>
               <input
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="输入登录密码"
+                placeholder={t("quickConnect.passwordPlaceholder")}
                 className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 outline-none focus:border-sky-500 dark:border-slate-600 dark:bg-slate-800"
               />
             </div>
@@ -667,7 +669,7 @@ export const QuickConnectModal: React.FC<Props> = ({
           {authMethod === "public_key" && (
             <div className="space-y-2">
               <div>
-                <label className="mb-1 block text-[11px] text-slate-500">私钥路径</label>
+                <label className="mb-1 block text-[11px] text-slate-500">{t("quickConnect.keyPathLabel")}</label>
                 <div className="flex items-center gap-2">
                   <input
                     value={privateKeyPath}
@@ -679,25 +681,25 @@ export const QuickConnectModal: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={async () => {
-                        const selected = await api.pickFile("选择 SSH 私钥文件");
+                        const selected = await api.pickFile(t("connEdit.pickPrivateKey"));
                         if (selected) setPrivateKeyPath(selected);
                       }}
                       className="rounded border border-slate-300 px-2.5 py-1.5 hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-800"
                     >
-                      浏览...
+                      {t("common.browse")}
                     </button>
                   )}
                 </div>
               </div>
               <div>
                 <label className="mb-1 block text-[11px] text-slate-500">
-                  私钥口令（可选）
+                  {t("quickConnect.keyPassphraseLabel")}
                 </label>
                 <input
                   type="password"
                   value={privateKeyPassphrase}
                   onChange={(e) => setPrivateKeyPassphrase(e.target.value)}
-                  placeholder="无口令请留空"
+                  placeholder={t("quickConnect.keyPassphrasePlaceholder")}
                   className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 outline-none focus:border-sky-500 dark:border-slate-600 dark:bg-slate-800"
                 />
               </div>
@@ -712,15 +714,15 @@ export const QuickConnectModal: React.FC<Props> = ({
               className="flex w-full items-center justify-between px-3 py-2 text-left text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800/60"
             >
               <span className="flex items-center gap-2">
-                <span>SSH 端口转发与保活选项（可选）</span>
+                <span>{t("quickConnect.forwardsSection")}</span>
                 {tunnels.length > 0 && (
                   <span className="rounded bg-sky-100 px-1.5 py-0.5 font-mono text-[10px] text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">
-                    {tunnels.length} 条规则
+                    {t("quickConnect.rulesCount", { count: tunnels.length })}
                   </span>
                 )}
                 {noShell && (
                   <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">
-                    -N 仅转发
+                    {t("quickConnect.noShellBadge")}
                   </span>
                 )}
               </span>
@@ -739,7 +741,7 @@ export const QuickConnectModal: React.FC<Props> = ({
                       checked={noShell}
                       onChange={(e) => setNoShell(e.target.checked)}
                     />
-                    <span>仅端口转发，不打开远端 Shell (-N)</span>
+                    <span>{t("quickConnect.noShellLabel")}</span>
                   </label>
                   <label className="flex cursor-pointer items-center gap-1.5">
                     <input
@@ -747,13 +749,13 @@ export const QuickConnectModal: React.FC<Props> = ({
                       checked={exitOnForwardFailure}
                       onChange={(e) => setExitOnForwardFailure(e.target.checked)}
                     />
-                    <span>端口绑定失败时中止连接 (ExitOnForwardFailure)</span>
+                    <span>{t("quickConnect.exitOnForwardFailureLabel")}</span>
                   </label>
                 </div>
 
                 <div className="grid grid-cols-12 items-center gap-2">
                   <label className="col-span-3 text-[11px] text-slate-500">
-                    保活间隔 (秒)
+                    {t("quickConnect.keepaliveIntervalLabel")}
                   </label>
                   <input
                     type="number"
@@ -765,7 +767,7 @@ export const QuickConnectModal: React.FC<Props> = ({
                     className="col-span-3 rounded border border-slate-300 bg-white px-2 py-1 font-mono dark:border-slate-600 dark:bg-slate-800"
                   />
                   <label className="col-span-3 text-right text-[11px] text-slate-500">
-                    最大无响应次数
+                    {t("quickConnect.keepaliveMaxLabel")}
                   </label>
                   <input
                     type="number"
@@ -780,7 +782,7 @@ export const QuickConnectModal: React.FC<Props> = ({
 
                 <div className="flex items-center justify-between pt-1">
                   <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                    转发规则（本机监听入口 → 远端可见目标）
+                    {t("quickConnect.forwardsListLabel")}
                   </span>
                   <button
                     type="button"
@@ -788,7 +790,7 @@ export const QuickConnectModal: React.FC<Props> = ({
                     className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-0.5 text-[11px] hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-800"
                   >
                     <Plus className="h-3 w-3" />
-                    添加规则
+                    {t("quickConnect.addRuleBtn")}
                   </button>
                 </div>
 
@@ -812,8 +814,8 @@ export const QuickConnectModal: React.FC<Props> = ({
                             }}
                             className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] dark:border-slate-600 dark:bg-slate-800"
                           >
-                            <option value="local">本地转发 (-L)：本机 → 远端目标</option>
-                            <option value="dynamic">动态代理 (-D)：本机 SOCKS5</option>
+                            <option value="local">{t("quickConnect.tunnelLocalOpt")}</option>
+                            <option value="dynamic">{t("quickConnect.tunnelDynamicOpt")}</option>
                           </select>
                           <button
                             type="button"
@@ -821,7 +823,7 @@ export const QuickConnectModal: React.FC<Props> = ({
                               setTunnels(tunnels.filter((r) => r.id !== rule.id))
                             }
                             className="rounded p-0.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                            title="删除规则"
+                            title={t("quickConnect.deleteRuleTooltip")}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -834,7 +836,7 @@ export const QuickConnectModal: React.FC<Props> = ({
                               next[idx] = { ...rule, bindHost: e.target.value };
                               setTunnels(next);
                             }}
-                            placeholder="本机监听地址"
+                            placeholder={t("quickConnect.bindHostPlaceholder")}
                             className="col-span-3 rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono dark:border-slate-600 dark:bg-slate-800"
                           />
                           <input
@@ -845,13 +847,13 @@ export const QuickConnectModal: React.FC<Props> = ({
                               next[idx] = { ...rule, bindPort: Number(e.target.value) };
                               setTunnels(next);
                             }}
-                            placeholder="本机端口"
+                            placeholder={t("quickConnect.bindPortPlaceholder")}
                             className="col-span-2 rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono dark:border-slate-600 dark:bg-slate-800"
                           />
                           <span className="col-span-1 text-center font-bold text-sky-500">→</span>
                           {rule.tunnelType === "dynamic" ? (
                             <span className="col-span-6 text-[10px] text-slate-400">
-                              经由 SSH 服务端动态访问外部目标
+                              {t("quickConnect.dynamicHint")}
                             </span>
                           ) : (
                             <>
@@ -862,7 +864,7 @@ export const QuickConnectModal: React.FC<Props> = ({
                                   next[idx] = { ...rule, targetHost: e.target.value };
                                   setTunnels(next);
                                 }}
-                                placeholder="远端目标主机"
+                                placeholder={t("quickConnect.targetHostPlaceholder")}
                                 className="col-span-4 rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono dark:border-slate-600 dark:bg-slate-800"
                               />
                               <input
@@ -873,7 +875,7 @@ export const QuickConnectModal: React.FC<Props> = ({
                                   next[idx] = { ...rule, targetPort: Number(e.target.value) };
                                   setTunnels(next);
                                 }}
-                                placeholder="远端端口"
+                                placeholder={t("quickConnect.targetPortPlaceholder")}
                                 className="col-span-2 rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono dark:border-slate-600 dark:bg-slate-800"
                               />
                             </>
@@ -894,7 +896,7 @@ export const QuickConnectModal: React.FC<Props> = ({
               onClick={() => setShowProxy((v) => !v)}
               className="flex w-full items-center justify-between px-3 py-2 text-left text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800/60"
             >
-              <span>代理设置（可选）</span>
+              <span>{t("quickConnect.proxySection")}</span>
               {showProxy ? (
                 <ChevronDown className="h-3.5 w-3.5" />
               ) : (
@@ -909,7 +911,7 @@ export const QuickConnectModal: React.FC<Props> = ({
                     checked={proxyEnabled}
                     onChange={(e) => setProxyEnabled(e.target.checked)}
                   />
-                  <span>启用代理连接</span>
+                  <span>{t("quickConnect.enableProxyLabel")}</span>
                 </label>
                 <div className="grid grid-cols-12 gap-2">
                   <select
@@ -937,14 +939,14 @@ export const QuickConnectModal: React.FC<Props> = ({
                   <input
                     value={proxyUsername}
                     onChange={(e) => setProxyUsername(e.target.value)}
-                    placeholder="代理用户名（可选）"
+                    placeholder={t("quickConnect.proxyUserPlaceholder")}
                     className="rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-800"
                   />
                   <input
                     type="password"
                     value={proxyPassword}
                     onChange={(e) => setProxyPassword(e.target.value)}
-                    placeholder="代理密码（可选）"
+                    placeholder={t("quickConnect.proxyPassPlaceholder")}
                     className="rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-800"
                   />
                 </div>
@@ -955,7 +957,7 @@ export const QuickConnectModal: React.FC<Props> = ({
 
         <div className="flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-2.5 text-xs dark:border-slate-700 dark:bg-slate-800">
           <span className="text-[11px] text-slate-500">
-            仅建立本次内存会话，不会写入本地连接列表或配置文件
+            {t("quickConnect.footerHint")}
           </span>
           <div className="flex shrink-0 items-center gap-2">
             <button
@@ -963,14 +965,14 @@ export const QuickConnectModal: React.FC<Props> = ({
               onClick={onClose}
               className="rounded border border-slate-300 px-3 py-1 hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-700"
             >
-              取消
+              {t("common.cancel")}
             </button>
             <button
               type="submit"
               className="inline-flex items-center gap-1 rounded bg-sky-600 px-3.5 py-1 font-medium text-white hover:bg-sky-700"
             >
               <Zap className="h-3.5 w-3.5" />
-              立即连接
+              {t("quickConnect.connectNowBtn")}
             </button>
           </div>
         </div>

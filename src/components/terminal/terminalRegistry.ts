@@ -12,6 +12,7 @@ import {
   parseOsc7Path,
   parseOscTitlePath,
 } from "./terminalUtils";
+import { tGlobal } from "../../i18n";
 
 export interface TerminalControllerCallbacks {
   backspaceSequence: "del" | "bs";
@@ -222,7 +223,7 @@ export function acquireTerminalController(
 
   api
     .onSshClosed(sessionId, () => {
-      term.writeln("\r\n\x1b[33m[RainShell] SSH 会话已关闭\x1b[0m");
+      term.writeln(`\r\n\x1b[33m[RainShell] ${tGlobal("terminal.sessionClosedMsg")}\x1b[0m`);
       controller.callbacks.onSessionClosed?.();
     })
     .then((fn) => {
@@ -274,7 +275,7 @@ export function ensureTerminalOpened(sessionId: string) {
   if (!c.opened) {
     c.term.open(c.hostElement);
     c.opened = true;
-    c.term.writeln("\x1b[36m[RainShell]\x1b[0m 正在连接主机...");
+    c.term.writeln(`\x1b[36m[RainShell]\x1b[0m ${tGlobal("terminal.connectingMsg")}`);
   } else {
     c.term.refresh(0, Math.max(0, c.term.rows - 1));
   }

@@ -2,6 +2,7 @@ import React from "react";
 import { Folder, FileText, Link2 } from "lucide-react";
 import type { RemoteFileEntry, SftpViewMode } from "../../types";
 import { formatBytes } from "../../services/tauriApi";
+import { useI18n } from "../../i18n";
 
 interface Props {
   connected: boolean;
@@ -24,6 +25,7 @@ export const SftpFileListView: React.FC<Props> = ({
   onOpenEntry,
   onContextMenu,
 }) => {
+  const { t } = useI18n();
   return (
     <div
       className="h-full min-w-0 flex-1 overflow-auto"
@@ -31,21 +33,22 @@ export const SftpFileListView: React.FC<Props> = ({
     >
       {!connected ? (
         <div className="flex h-full items-center justify-center text-slate-400">
-          正在等待 SSH 会话就绪...
+          {t("sftp.waitingSsh")}
         </div>
       ) : !loading && entries.length === 0 ? (
         <div className="flex h-full items-center justify-center text-slate-400">
-          当前目录为空
+          {t("sftp.emptyDir")}
         </div>
       ) : viewMode === "grid" ? (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2 p-2.5">
           {entries.map((entry) => {
             const isSelected = selectedPath === entry.path;
-            const tooltip = `${entry.name}\n类型: ${entry.isDir ? "文件夹" : "文件"}${
-              entry.isSymlink ? " (符号链接)" : ""
-            }\n大小: ${entry.isDir ? "-" : formatBytes(entry.size)}\n修改时间: ${
+            const kindLabel = entry.isDir ? t("sftp.folderWord") : t("sftp.fileWord");
+            const tooltip = `${entry.name}\n${t("sftp.tooltipType")}: ${kindLabel}${
+              entry.isSymlink ? t("sftp.symlinkTag") : ""
+            }\n${t("sftp.tooltipSize")}: ${entry.isDir ? "-" : formatBytes(entry.size)}\n${t("sftp.tooltipModified")}: ${
               entry.modifiedAt
-            }\n权限: ${entry.permissions} (${entry.owner}:${entry.group})`;
+            }\n${t("sftp.tooltipPermissions")}: ${entry.permissions} (${entry.owner}:${entry.group})`;
             return (
               <div
                 key={entry.path}
@@ -78,7 +81,7 @@ export const SftpFileListView: React.FC<Props> = ({
                   {entry.name}
                 </span>
                 <span className="font-mono text-[10px] text-slate-400">
-                  {entry.isDir ? "文件夹" : formatBytes(entry.size)}
+                  {entry.isDir ? t("sftp.folderWord") : formatBytes(entry.size)}
                 </span>
               </div>
             );
@@ -88,12 +91,12 @@ export const SftpFileListView: React.FC<Props> = ({
         <table className="w-full border-collapse text-left text-xs">
           <thead className="sticky top-0 bg-slate-50 text-slate-500 dark:bg-slate-800">
             <tr>
-              <th className="px-2.5 py-1 font-medium">文件名</th>
-              <th className="px-2 py-1 text-right font-medium">大小</th>
-              <th className="px-2 py-1 font-medium">类型</th>
-              <th className="px-2 py-1 font-medium">修改时间</th>
-              <th className="px-2 py-1 font-mono font-medium">权限</th>
-              <th className="px-2 py-1 font-medium">用户/组</th>
+              <th className="px-2.5 py-1 font-medium">{t("sftp.colFileName")}</th>
+              <th className="px-2 py-1 text-right font-medium">{t("sftp.colSize")}</th>
+              <th className="px-2 py-1 font-medium">{t("sftp.colType")}</th>
+              <th className="px-2 py-1 font-medium">{t("sftp.colModified")}</th>
+              <th className="px-2 py-1 font-mono font-medium">{t("sftp.colPermissions")}</th>
+              <th className="px-2 py-1 font-medium">{t("sftp.colOwnerGroup")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -126,7 +129,7 @@ export const SftpFileListView: React.FC<Props> = ({
                     {entry.isDir ? "-" : formatBytes(entry.size)}
                   </td>
                   <td className="px-2 py-1 text-slate-500">
-                    {entry.isDir ? "文件夹" : "文件"}
+                    {entry.isDir ? t("sftp.folderWord") : t("sftp.fileWord")}
                   </td>
                   <td className="px-2 py-1 font-mono text-slate-500">
                     {entry.modifiedAt}

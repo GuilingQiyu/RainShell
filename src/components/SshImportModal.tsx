@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { ConnectionFolder, ConnectionProfile, SshDirScanReport, SshImportCandidate } from "../types";
 import { api, isTauriEnv } from "../services/tauriApi";
+import { useI18n } from "../i18n";
 
 interface Props {
   open: boolean;
@@ -28,6 +29,7 @@ export const SshImportModal: React.FC<Props> = ({
   onClose,
   onImported,
 }) => {
+  const { t } = useI18n();
   const [report, setReport] = useState<SshDirScanReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -38,7 +40,7 @@ export const SshImportModal: React.FC<Props> = ({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const [folderMode, setFolderMode] = useState<string>("__new__");
-  const [newFolderName, setNewFolderName] = useState("~/.ssh 导入");
+  const [newFolderName, setNewFolderName] = useState(() => t("sshImport.defaultNewFolder"));
   const [overrideKeyPath, setOverrideKeyPath] = useState<string>("__auto__");
   const [overrideUser, setOverrideUser] = useState<string>("");
 
@@ -178,7 +180,10 @@ export const SshImportModal: React.FC<Props> = ({
 
       const targetFolderId =
         folderMode === "__new__" || folderMode === "__none__" ? null : folderMode;
-      const folderToCreate = folderMode === "__new__" ? newFolderName.trim() || "~/.ssh 导入" : null;
+      const folderToCreate =
+        folderMode === "__new__"
+          ? newFolderName.trim() || t("sshImport.defaultNewFolder")
+          : null;
 
       await api.importSshConnections(profiles, targetFolderId, folderToCreate);
       await onImported();
@@ -197,7 +202,7 @@ export const SshImportModal: React.FC<Props> = ({
         <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-800">
           <div className="flex items-center gap-2 text-sm font-semibold">
             <Download className="h-4 w-4 text-sky-600" />
-            <span>从 ~/.ssh 导入主机与私钥配置</span>
+            <span>{t("sshImport.title")}</span>
           </div>
           <button
             onClick={onClose}
@@ -210,20 +215,20 @@ export const SshImportModal: React.FC<Props> = ({
         {/* Directory & Summary Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/50 px-4 py-2 text-xs dark:border-slate-700 dark:bg-slate-800/40">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="text-slate-500">扫描目录:</span>
+            <span className="text-slate-500">{t("sshImport.scanDirLabel")}</span>
             <span className="max-w-xs truncate rounded bg-slate-200/70 px-2 py-0.5 font-mono text-[11px] dark:bg-slate-700">
               {report?.sshDir ?? "~/.ssh"}
             </span>
             <button
               disabled={loading}
               onClick={async () => {
-                const dir = await api.pickDirectory("选择 SSH 配置目录 (如 ~/.ssh)");
+                const dir = await api.pickDirectory(t("sshImport.pickSshDir"));
                 if (dir) scanDir(dir);
               }}
               className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:hover:bg-slate-700"
             >
               <FolderSearch className="h-3.5 w-3.5 text-sky-600" />
-              选择目录...
+              {t("sshImport.selectDirBtn")}
             </button>
           </div>
           <div className="flex items-center gap-3 text-[11px] text-slate-500">
@@ -231,7 +236,7 @@ export const SshImportModal: React.FC<Props> = ({
             <span>known_hosts: {khCount}</span>
             <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
               <KeyRound className="h-3 w-3" />
-              私钥: {report?.keys.length ?? 0} 个
+              {t("sshImport.keysCount", { count: report?.keys.length ?? 0 })}
             </span>
           </div>
         </div>
@@ -241,7 +246,7 @@ export const SshImportModal: React.FC<Props> = ({
           <div className="flex items-center gap-1.5">
             {(
               [
-                ["all", `全部 (${candidates.length})`],
+                ["all", t("sshImport.filterAll", { count: candidates.length })],
                 ["config", `SSH Config (${configCount})`],
                 ["known_hosts", `known_hosts (${khCount})`],
               ] as const
@@ -267,7 +272,7 @@ export const SshImportModal: React.FC<Props> = ({
               ) : (
                 <Square className="h-3.5 w-3.5" />
               )}
-              {allFilteredSelected ? "取消全选" : "全选当前"}
+              {allFilteredSelected ? t("sshImport.unselectAll") : t("sshImport.selectAll")}
             </button>
           </div>
           <div className="relative w-56">
@@ -275,7 +280,7 @@ export const SshImportModal: React.FC<Props> = ({
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="过滤别名、主机或用户名..."
+              placeholder={t("sshImport.searchPlaceholder")}
               className="w-full rounded border border-slate-300 bg-white py-1 pl-7 pr-2 text-xs outline-none focus:border-sky-500 dark:border-slate-600 dark:bg-slate-800"
             />
           </div>
@@ -292,11 +297,11 @@ export const SshImportModal: React.FC<Props> = ({
         <div className="flex-1 overflow-y-auto p-2">
           {loading ? (
             <div className="py-16 text-center text-xs text-slate-400">
-              正在扫描 SSH 配置与本地私钥...
+              {t("sshImport.scanning")}
             </div>
           ) : filtered.length === 0 ? (
             <div className="py-16 text-center text-xs text-slate-400">
-              未发现可导入的主机记录
+              {t("sshImport.empty")}
             </div>
           ) : (
             <div className="divide-y divide-slate-100 rounded border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
@@ -318,7 +323,7 @@ export const SshImportModal: React.FC<Props> = ({
                       <span className="truncate">{c.alias}</span>
                       {dup && (
                         <span className="shrink-0 rounded bg-amber-100 px-1 text-[10px] text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">
-                          已存在
+                          {t("sshImport.existsBadge")}
                         </span>
                       )}
                       {c.isCodeHost && (
@@ -334,7 +339,7 @@ export const SshImportModal: React.FC<Props> = ({
                       {overrideUser.trim() || c.username}
                     </div>
                     <div className="col-span-2 truncate font-mono text-[11px] text-slate-400">
-                      {c.privateKeyPath ? c.privateKeyPath.split(/[\\/]/).pop() : "密码"}
+                      {c.privateKeyPath ? c.privateKeyPath.split(/[\\/]/).pop() : t("sshImport.passwordFallback")}
                     </div>
                     <div className="col-span-1 text-right">
                       <span
@@ -357,14 +362,14 @@ export const SshImportModal: React.FC<Props> = ({
         {/* Batch Options & Footer */}
         <div className="space-y-2 border-t border-slate-200 bg-slate-50 px-4 py-2.5 text-xs dark:border-slate-700 dark:bg-slate-800">
           <div className="grid grid-cols-12 items-center gap-2">
-            <label className="col-span-2 text-slate-500">归属分组:</label>
+            <label className="col-span-2 text-slate-500">{t("sshImport.targetGroupLabel")}</label>
             <select
               value={folderMode}
               onChange={(e) => setFolderMode(e.target.value)}
               className="col-span-3 rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-900"
             >
-              <option value="__new__">新建文件夹</option>
-              <option value="__none__">不分组</option>
+              <option value="__new__">{t("sshImport.newFolderOpt")}</option>
+              <option value="__none__">{t("sshImport.noGroupOpt")}</option>
               {folders.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.name}
@@ -375,25 +380,25 @@ export const SshImportModal: React.FC<Props> = ({
               <input
                 value={newFolderName}
                 onChange={(e) => setNewFolderName(e.target.value)}
-                placeholder="文件夹名称"
+                placeholder={t("sshImport.folderNamePlaceholder")}
                 className="col-span-2 rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-900"
               />
             )}
-            <label className="col-span-1 text-right text-slate-500">用户:</label>
+            <label className="col-span-1 text-right text-slate-500">{t("sshImport.userLabel")}</label>
             <input
               value={overrideUser}
               onChange={(e) => setOverrideUser(e.target.value)}
-              placeholder="保持原配置"
+              placeholder={t("sshImport.keepOriginalPlaceholder")}
               className="col-span-2 rounded border border-slate-300 bg-white px-2 py-1 font-mono dark:border-slate-600 dark:bg-slate-900"
             />
             <select
               value={overrideKeyPath}
               onChange={(e) => setOverrideKeyPath(e.target.value)}
               className="col-span-2 rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-900"
-              title="批量覆盖私钥认证"
+              title={t("sshImport.overrideKeyTooltip")}
             >
-              <option value="__auto__">自动匹配私钥</option>
-              <option value="__password__">改用密码认证</option>
+              <option value="__auto__">{t("sshImport.autoMatchKey")}</option>
+              <option value="__password__">{t("sshImport.usePasswordAuth")}</option>
               {(report?.keys ?? []).map((k) => (
                 <option key={k.path} value={k.displayPath}>
                   {k.name} ({k.keyType})
@@ -404,21 +409,23 @@ export const SshImportModal: React.FC<Props> = ({
 
           <div className="flex items-center justify-between pt-1">
             <span className="text-[11px] text-slate-400">
-              仅读取私钥路径与协议头标识，不存储私钥明文内容；重复项将自动合并更新
+              {t("sshImport.footerHint")}
             </span>
             <div className="flex items-center gap-2">
               <button
                 onClick={onClose}
                 className="rounded border border-slate-300 px-3.5 py-1 hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-700"
               >
-                取消
+                {t("common.cancel")}
               </button>
               <button
                 disabled={importing || selectedIds.size === 0}
                 onClick={handleImport}
                 className="rounded bg-sky-600 px-4 py-1 font-medium text-white hover:bg-sky-700 disabled:opacity-50"
               >
-                {importing ? "导入中..." : `导入选中 (${selectedIds.size})`}
+                {importing
+                  ? t("sshImport.importingBtn")
+                  : t("sshImport.importSelectedBtn", { count: selectedIds.size })}
               </button>
             </div>
           </div>

@@ -13,14 +13,16 @@ import {
 import type { UpdateCheckReport } from "../../types";
 import { api } from "../../services/tauriApi";
 import { RainShellLogo } from "../RainShellLogo";
+import { useI18n } from "../../i18n";
 
 const REPO_URL = "https://github.com/GuilingQiyu/RainShell";
 const RELEASES_URL = `${REPO_URL}/releases`;
 const ISSUES_URL = `${REPO_URL}/issues`;
 const LICENSE_URL = "https://www.gnu.org/licenses/agpl-3.0.html";
-const APP_VERSION = "0.3.2";
+const APP_VERSION = "0.4.0";
 
 export const AboutSettingsTab: React.FC = () => {
+  const { t } = useI18n();
   const [checking, setChecking] = useState(false);
   const [report, setReport] = useState<UpdateCheckReport | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +61,7 @@ export const AboutSettingsTab: React.FC = () => {
             </span>
           </div>
           <p className="leading-relaxed text-slate-600 dark:text-slate-300">
-            RainShell 是一款基于 <strong>Tauri 2.0 + Rust (russh / russh-sftp) + React</strong> 构建的跨平台 SSH / SFTP 与服务器运维桌面客户端，支持多标签分屏终端、分组与垂直标签栏、树状 SFTP 文件管理、实时资源与 GPU 监控、网络诊断与个性化主题外观。
+            {t("settings.about.descriptionPrefix")}<strong>Tauri 2.0 + Rust (russh / russh-sftp) + React</strong>{t("settings.about.descriptionSuffix")}
           </p>
           <div className="pt-1">
             <button
@@ -67,7 +69,7 @@ export const AboutSettingsTab: React.FC = () => {
               className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 hover:text-sky-600 dark:text-slate-400 dark:hover:text-sky-400"
             >
               <Scale className="h-3.5 w-3.5 text-sky-600" />
-              开源许可证：GNU Affero General Public License v3.0 or later (AGPL-3.0+)
+              {t("settings.about.licenseLabel")}
             </button>
           </div>
         </div>
@@ -76,7 +78,7 @@ export const AboutSettingsTab: React.FC = () => {
       <section className="space-y-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
         <div className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-200">
           <Github className="h-4 w-4" />
-          GitHub 项目地址
+          {t("settings.about.githubTitle")}
         </div>
         <div className="flex items-center gap-2">
           <input
@@ -91,12 +93,12 @@ export const AboutSettingsTab: React.FC = () => {
             {copied ? (
               <>
                 <Check className="h-3.5 w-3.5 text-emerald-600" />
-                已复制
+                {t("common.copied")}
               </>
             ) : (
               <>
                 <Copy className="h-3.5 w-3.5" />
-                复制
+                {t("common.copy")}
               </>
             )}
           </button>
@@ -105,7 +107,7 @@ export const AboutSettingsTab: React.FC = () => {
             className="inline-flex items-center gap-1 rounded bg-sky-600 px-3 py-1.5 font-medium text-white hover:bg-sky-700"
           >
             <ExternalLink className="h-3.5 w-3.5" />
-            访问
+            {t("settings.about.visit")}
           </button>
         </div>
         <div className="flex flex-wrap gap-2 pt-0.5 text-[11px]">
@@ -113,14 +115,14 @@ export const AboutSettingsTab: React.FC = () => {
             onClick={() => api.openExternalUrl(RELEASES_URL)}
             className="text-sky-600 hover:underline dark:text-sky-400"
           >
-            查看全部 Releases
+            {t("settings.about.viewAllReleases")}
           </button>
           <span className="text-slate-300 dark:text-slate-600">·</span>
           <button
             onClick={() => api.openExternalUrl(ISSUES_URL)}
             className="text-sky-600 hover:underline dark:text-sky-400"
           >
-            反馈问题 / 提交建议 (Issues)
+            {t("settings.about.reportIssues")}
           </button>
         </div>
       </section>
@@ -129,10 +131,10 @@ export const AboutSettingsTab: React.FC = () => {
         <div className="flex items-center justify-between">
           <div>
             <div className="font-semibold text-slate-700 dark:text-slate-200">
-              检查更新
+              {t("settings.about.checkUpdateTitle")}
             </div>
             <div className="text-[11px] text-slate-500">
-              当前版本：<span className="font-mono">v{APP_VERSION}</span>（从 GitHub Releases 获取最新版本信息）
+              {t("settings.about.currentVersionPrefix")}<span className="font-mono">v{APP_VERSION}</span>{t("settings.about.currentVersionSuffix")}
             </div>
           </div>
           <button
@@ -141,7 +143,7 @@ export const AboutSettingsTab: React.FC = () => {
             className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-1.5 font-medium text-white hover:bg-sky-700 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`} />
-            {checking ? "检查中..." : "检查更新"}
+            {checking ? t("settings.about.checkingBtn") : t("settings.about.checkUpdateBtn")}
           </button>
         </div>
 
@@ -156,10 +158,10 @@ export const AboutSettingsTab: React.FC = () => {
           <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
             <span className="flex items-center gap-2 font-medium">
               <CheckCircle2 className="h-4 w-4" />
-              当前已是最新版本 (v{report.currentVersion})
+              {t("settings.about.upToDate", { version: report.currentVersion })}
             </span>
             <span className="font-mono text-[11px] opacity-80">
-              远端最新: v{report.latestVersion}
+              {t("settings.about.remoteLatest", { version: report.latestVersion })}
             </span>
           </div>
         )}
@@ -169,7 +171,7 @@ export const AboutSettingsTab: React.FC = () => {
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-2 font-semibold text-sky-800 dark:text-sky-200">
                 <ArrowUpCircle className="h-4 w-4 text-sky-600" />
-                发现新版本：v{report.latestVersion}
+                {t("settings.about.newVersionFound", { version: report.latestVersion })}
               </span>
               {report.publishedAt && (
                 <span className="font-mono text-[10px] text-slate-500">
@@ -188,7 +190,7 @@ export const AboutSettingsTab: React.FC = () => {
                 className="inline-flex items-center gap-1.5 rounded bg-sky-600 px-3 py-1.5 font-medium text-white hover:bg-sky-700"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
-                前往 GitHub Release 下载
+                {t("settings.about.goToRelease")}
               </button>
             </div>
           </div>

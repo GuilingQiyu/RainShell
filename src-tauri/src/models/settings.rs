@@ -61,6 +61,10 @@ fn default_theme() -> String {
     "light".into()
 }
 
+fn default_language() -> String {
+    "system".into()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DisplayItemsConfig {
@@ -204,6 +208,8 @@ pub struct AppSettings {
     pub close_manager_on_connect: bool,
     #[serde(default = "default_theme")]
     pub theme: String, // "light" | "dark" | "system"
+    #[serde(default = "default_language")]
+    pub language: String, // "system" | "zh_CN" | "en_US"
     #[serde(default = "default_terminal_font_size")]
     pub terminal_font_size: u16,
     #[serde(default = "default_terminal_font_family")]
@@ -246,6 +252,7 @@ impl Default for AppSettings {
             download_dir: String::new(),
             close_manager_on_connect: true,
             theme: default_theme(),
+            language: default_language(),
             terminal_font_size: default_terminal_font_size(),
             terminal_font_family: default_terminal_font_family(),
             ui_color_theme: default_ui_color_theme(),

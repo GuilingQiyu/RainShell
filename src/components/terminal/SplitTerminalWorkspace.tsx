@@ -12,6 +12,7 @@ import {
   getTerminalController,
 } from "./terminalRegistry";
 import { countPaneLeaves } from "./terminalUtils";
+import { useI18n } from "../../i18n";
 
 interface Props {
   paneRoot: PaneNode;
@@ -56,6 +57,7 @@ export const SplitTerminalWorkspace: React.FC<Props> = ({
   onSessionClosed,
   onReconnect,
 }) => {
+  const { t } = useI18n();
   const [searchState, setSearchState] = useState<{
     sessionId: string;
     seed?: { text: string; seq: number };
@@ -179,7 +181,7 @@ export const SplitTerminalWorkspace: React.FC<Props> = ({
           className={`shrink-0 bg-slate-700/80 transition hover:bg-sky-500 ${
             isHorizontal ? "w-1 cursor-col-resize" : "h-1 cursor-row-resize"
           }`}
-          title="拖拽调整分屏比例"
+          title={t("terminal.dragSplitTooltip")}
         />
         <div
           style={isHorizontal ? { width: secondPct } : { height: secondPct }}

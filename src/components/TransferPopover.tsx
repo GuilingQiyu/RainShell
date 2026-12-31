@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { FolderOpen, Settings, Trash2, Upload, Download } from "lucide-react";
 import type { TransferEvent } from "../types";
 import { api, formatSpeed } from "../services/tauriApi";
+import { useI18n } from "../i18n";
 
 interface Props {
   open: boolean;
@@ -18,6 +19,7 @@ export const TransferPopover: React.FC<Props> = ({
   onChangeDownloadDir,
   onClearFinished,
 }) => {
+  const { t } = useI18n();
   const [openError, setOpenError] = useState<string | null>(null);
 
   if (!open) return null;
@@ -25,10 +27,10 @@ export const TransferPopover: React.FC<Props> = ({
   return (
     <div className="fixed right-3 top-10 z-50 w-80 rounded-lg border border-slate-300 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
       <div className="flex items-center justify-between border-b border-slate-200 px-3 py-2 text-xs dark:border-slate-700">
-        <span className="font-semibold">传输任务 ({transfers.length})</span>
+        <span className="font-semibold">{t("transfer.title", { count: transfers.length })}</span>
         <div className="flex items-center gap-1.5">
           <button
-            title="打开下载目录"
+            title={t("transfer.openDirTooltip")}
             onClick={async () => {
               setOpenError(null);
               try {
@@ -42,9 +44,9 @@ export const TransferPopover: React.FC<Props> = ({
             <FolderOpen className="h-3.5 w-3.5 text-sky-600" />
           </button>
           <button
-            title="修改下载目录"
+            title={t("transfer.changeDirTooltip")}
             onClick={async () => {
-              const dir = await api.pickDirectory("选择默认下载文件夹");
+              const dir = await api.pickDirectory(t("settings.behavior.pickDownloadDirTitle"));
               if (dir) onChangeDownloadDir(dir);
             }}
             className="rounded p-1 hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -52,7 +54,7 @@ export const TransferPopover: React.FC<Props> = ({
             <Settings className="h-3.5 w-3.5" />
           </button>
           <button
-            title="清除已完成"
+            title={t("transfer.clearFinishedTooltip")}
             onClick={onClearFinished}
             className="rounded p-1 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
@@ -62,7 +64,7 @@ export const TransferPopover: React.FC<Props> = ({
       </div>
 
       <div className="border-b border-slate-100 bg-slate-50 px-3 py-1 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-800/60">
-        下载路径: <span className="font-mono">{downloadDir}</span>
+        {t("transfer.downloadPath")} <span className="font-mono">{downloadDir}</span>
       </div>
       {openError && (
         <div className="border-b border-rose-200 bg-rose-50 px-3 py-1 text-[11px] text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
@@ -72,7 +74,7 @@ export const TransferPopover: React.FC<Props> = ({
 
       <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
         {transfers.length === 0 ? (
-          <div className="py-8 text-center text-xs text-slate-400">暂无传输任务</div>
+          <div className="py-8 text-center text-xs text-slate-400">{t("transfer.empty")}</div>
         ) : (
           transfers.map((t) => {
             const pct = t.totalBytes > 0 ? Math.min(100, (t.transferredBytes / t.totalBytes) * 100) : 100;

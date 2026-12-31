@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { Terminal } from "@xterm/xterm";
 import { Search, ChevronUp, ChevronDown, X } from "lucide-react";
+import { useI18n } from "../../i18n";
 
 interface Props {
   open: boolean;
@@ -21,6 +22,7 @@ export const TerminalSearchBar: React.FC<Props> = ({
   seedQuery,
   onClose,
 }) => {
+  const { t } = useI18n();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [caseSensitive, setCaseSensitive] = useState(false);
@@ -44,7 +46,7 @@ export const TerminalSearchBar: React.FC<Props> = ({
         try {
           matcher = new RegExp(q, cs ? "g" : "gi");
         } catch {
-          setRegexError("正则语法无效");
+          setRegexError(t("terminalSearch.invalidRegex"));
           setMatches([]);
           setActiveIdx(0);
           return;
@@ -144,11 +146,11 @@ export const TerminalSearchBar: React.FC<Props> = ({
             runSearch(query, caseSensitive, useRegex, e.shiftKey ? activeIdx - 1 : activeIdx + 1);
           }
         }}
-        placeholder="搜索终端输出 (Enter/Shift+Enter)..."
+        placeholder={t("terminalSearch.placeholder")}
         className="w-52 bg-transparent font-mono text-xs outline-none placeholder:text-slate-500"
       />
       <button
-        title="区分大小写"
+        title={t("terminalSearch.caseSensitive")}
         onClick={() => {
           const next = !caseSensitive;
           setCaseSensitive(next);
@@ -163,7 +165,7 @@ export const TerminalSearchBar: React.FC<Props> = ({
         Aa
       </button>
       <button
-        title="正则表达式"
+        title={t("terminalSearch.regex")}
         onClick={() => {
           const next = !useRegex;
           setUseRegex(next);
@@ -183,24 +185,24 @@ export const TerminalSearchBar: React.FC<Props> = ({
         }`}
         title={regexError ?? undefined}
       >
-        {regexError ? "无效" : matches.length > 0 ? `${activeIdx + 1}/${matches.length}` : "0/0"}
+        {regexError ? t("terminalSearch.invalidShort") : matches.length > 0 ? `${activeIdx + 1}/${matches.length}` : "0/0"}
       </span>
       <button
-        title="上一个 (Shift+Enter)"
+        title={t("terminalSearch.prev")}
         onClick={() => runSearch(query, caseSensitive, useRegex, activeIdx - 1)}
         className="rounded p-0.5 hover:bg-slate-700"
       >
         <ChevronUp className="h-3.5 w-3.5" />
       </button>
       <button
-        title="下一个 (Enter)"
+        title={t("terminalSearch.next")}
         onClick={() => runSearch(query, caseSensitive, useRegex, activeIdx + 1)}
         className="rounded p-0.5 hover:bg-slate-700"
       >
         <ChevronDown className="h-3.5 w-3.5" />
       </button>
       <button
-        title="关闭 (Esc)"
+        title={t("terminalSearch.close")}
         onClick={() => {
           term?.clearSelection();
           onClose();

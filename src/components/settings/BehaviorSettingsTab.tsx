@@ -2,6 +2,7 @@ import React from "react";
 import { LayoutList, LayoutGrid, RotateCcw } from "lucide-react";
 import type { AppSettings } from "../../types";
 import { api } from "../../services/tauriApi";
+import { useI18n } from "../../i18n";
 
 interface Props {
   draft: AppSettings;
@@ -9,11 +10,12 @@ interface Props {
 }
 
 export const BehaviorSettingsTab: React.FC<Props> = ({ draft, setDraft }) => {
+  const { t } = useI18n();
   const intervalMs = Math.min(10000, Math.max(500, draft.metricsRefreshIntervalMs ?? 2000));
   const intervalPresets = [
     { ms: 500, label: "0.5s" },
     { ms: 1000, label: "1s" },
-    { ms: 2000, label: "2s (默认)" },
+    { ms: 2000, label: t("settings.behavior.interval2sDefault") },
     { ms: 3000, label: "3s" },
     { ms: 5000, label: "5s" },
     { ms: 10000, label: "10s" },
@@ -25,14 +27,14 @@ export const BehaviorSettingsTab: React.FC<Props> = ({ draft, setDraft }) => {
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <h3 className="font-semibold text-slate-700 dark:text-slate-200">
-                        状态监控更新速度
+                        {t("settings.behavior.metricsIntervalTitle")}
                       </h3>
                       <p className="text-[11px] text-slate-500">
-                        同时作用于左侧边栏状态监控、进程与网络诊断页（范围 0.5s – 10.0s）
+                        {t("settings.behavior.metricsIntervalDesc")}
                       </p>
                     </div>
                     <span className="shrink-0 rounded-full bg-sky-100 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">
-                      {(intervalMs / 1000).toFixed(1)} 秒 / 次
+                      {t("settings.behavior.intervalUnit", { sec: (intervalMs / 1000).toFixed(1) })}
                     </span>
                   </div>
                   <div className="flex items-center gap-3">
@@ -77,7 +79,7 @@ export const BehaviorSettingsTab: React.FC<Props> = ({ draft, setDraft }) => {
                 </section>
 
                 <section className="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-700">
-                  <h3 className="font-semibold text-slate-700 dark:text-slate-200">终端与 SFTP 联动</h3>
+                  <h3 className="font-semibold text-slate-700 dark:text-slate-200">{t("settings.behavior.terminalSftpSync")}</h3>
                   <label className="flex cursor-pointer items-center gap-2">
                     <input
                       type="checkbox"
@@ -89,7 +91,7 @@ export const BehaviorSettingsTab: React.FC<Props> = ({ draft, setDraft }) => {
                         }))
                       }
                     />
-                    <span>在终端中执行 `cd` 切换目录时，底部文件栏自动跟随切换（默认开启）</span>
+                    <span>{t("settings.behavior.followCwdLabel")}</span>
                   </label>
                   <label className="flex cursor-pointer items-center gap-2">
                     <input
@@ -102,7 +104,7 @@ export const BehaviorSettingsTab: React.FC<Props> = ({ draft, setDraft }) => {
                         }))
                       }
                     />
-                    <span>双击连接主机后自动关闭连接管理器窗口</span>
+                    <span>{t("settings.behavior.closeManagerLabel")}</span>
                   </label>
                   <label className="flex cursor-pointer items-center gap-2">
                     <input
@@ -115,15 +117,15 @@ export const BehaviorSettingsTab: React.FC<Props> = ({ draft, setDraft }) => {
                         }))
                       }
                     />
-                    <span>在底部文件面板左侧显示树状目录导航（默认开启）</span>
+                    <span>{t("settings.behavior.sftpShowTreeLabel")}</span>
                   </label>
                   <div className="flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800">
                     <div>
                       <div className="font-medium text-slate-700 dark:text-slate-200">
-                        文件列表默认视图
+                        {t("settings.behavior.sftpDefaultViewTitle")}
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        控制底部 SFTP 文件面板以列表或网格形式展示（默认列表）
+                        {t("settings.behavior.sftpDefaultViewDesc")}
                       </div>
                     </div>
                     <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 dark:border-slate-600">
@@ -139,7 +141,7 @@ export const BehaviorSettingsTab: React.FC<Props> = ({ draft, setDraft }) => {
                         }`}
                       >
                         <LayoutList className="h-3.5 w-3.5" />
-                        列表视图
+                        {t("settings.behavior.listView")}
                       </button>
                       <button
                         type="button"
@@ -153,14 +155,14 @@ export const BehaviorSettingsTab: React.FC<Props> = ({ draft, setDraft }) => {
                         }`}
                       >
                         <LayoutGrid className="h-3.5 w-3.5" />
-                        网格视图
+                        {t("settings.behavior.gridView")}
                       </button>
                     </div>
                   </div>
                 </section>
 
                 <section className="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-700">
-                  <h3 className="font-semibold text-slate-700 dark:text-slate-200">默认下载目录</h3>
+                  <h3 className="font-semibold text-slate-700 dark:text-slate-200">{t("settings.behavior.defaultDownloadDir")}</h3>
                   <div className="flex items-center gap-2">
                     <input
                       value={draft.downloadDir}
@@ -171,12 +173,12 @@ export const BehaviorSettingsTab: React.FC<Props> = ({ draft, setDraft }) => {
                     />
                     <button
                       onClick={async () => {
-                        const dir = await api.pickDirectory("选择默认下载文件夹");
+                        const dir = await api.pickDirectory(t("settings.behavior.pickDownloadDirTitle"));
                         if (dir) setDraft((prev) => ({ ...prev, downloadDir: dir }));
                       }}
                       className="rounded border border-slate-300 px-3 py-1 hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-800"
                     >
-                      浏览...
+                      {t("common.browse")}
                     </button>
                   </div>
                 </section>
@@ -184,10 +186,13 @@ export const BehaviorSettingsTab: React.FC<Props> = ({ draft, setDraft }) => {
                 <section className="flex items-center justify-between rounded-lg border border-slate-200 p-4 dark:border-slate-700">
                   <div>
                     <div className="font-semibold text-slate-700 dark:text-slate-200">
-                      重置边栏与底栏尺寸
+                      {t("settings.behavior.resetLayoutTitle")}
                     </div>
                     <div className="text-[11px] text-slate-500">
-                      当前左侧边栏 {draft.sidebarWidth ?? 224}px · 底部栏 {draft.bottomPanelHeight ?? 250}px
+                      {t("settings.behavior.resetLayoutDesc", {
+                        sidebar: draft.sidebarWidth ?? 224,
+                        bottom: draft.bottomPanelHeight ?? 250,
+                      })}
                     </div>
                   </div>
                   <button
@@ -203,7 +208,7 @@ export const BehaviorSettingsTab: React.FC<Props> = ({ draft, setDraft }) => {
                     className="inline-flex items-center gap-1 rounded border border-slate-300 px-3 py-1 hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-800"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                    恢复默认
+                    {t("settings.behavior.restoreDefault")}
                   </button>
                 </section>
               </div>

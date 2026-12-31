@@ -26,6 +26,7 @@ import type {
 import { isTauriEnv } from "../../services/tauriApi";
 import { RainShellLogo } from "../RainShellLogo";
 import { countPaneLeaves } from "../terminal/terminalUtils";
+import { useI18n } from "../../i18n";
 
 interface Props {
   tabs: WorkspaceTab[];
@@ -66,6 +67,7 @@ export const TitleBar: React.FC<Props> = ({
   onToggleDarkMode,
   onOpenSettings,
 }) => {
+  const { t } = useI18n();
   const [maximized, setMaximized] = useState(false);
   const tauri = isTauriEnv();
   const isMac =
@@ -136,11 +138,11 @@ export const TitleBar: React.FC<Props> = ({
           />
         )}
         <span className="max-w-[140px] truncate">
-          {idx + 1} {tab.title}
+          {idx + 1} {tab.kind === "start" ? t("app.startTabTitle") : tab.title}
         </span>
         {paneCount > 1 && (
           <span className="rounded bg-sky-100 px-1 py-0 text-[10px] font-medium text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">
-            {paneCount}屏
+            {t("titleBar.panesCount", { count: paneCount })}
           </span>
         )}
         {tab.kind !== "start" && (
@@ -211,17 +213,17 @@ export const TitleBar: React.FC<Props> = ({
           {tauri && isMac && (
             <div className="mr-1.5 flex shrink-0 items-center gap-1.5 pl-0.5">
               <button
-                title="关闭"
+                title={t("titleBar.close")}
                 onClick={() => getCurrentWindow().close().catch(() => {})}
                 className="h-3 w-3 rounded-full border border-rose-600/30 bg-[#ff5f57] transition hover:brightness-90"
               />
               <button
-                title="最小化"
+                title={t("titleBar.minimize")}
                 onClick={() => getCurrentWindow().minimize().catch(() => {})}
                 className="h-3 w-3 rounded-full border border-amber-600/30 bg-[#febc2e] transition hover:brightness-90"
               />
               <button
-                title={maximized ? "还原" : "最大化"}
+                title={maximized ? t("titleBar.restore") : t("titleBar.maximize")}
                 onClick={() =>
                   getCurrentWindow()
                     .toggleMaximize()
@@ -241,14 +243,14 @@ export const TitleBar: React.FC<Props> = ({
           </div>
 
           <button
-            title="连接管理器"
+            title={t("titleBar.connectionManager")}
             onClick={onOpenManager}
             className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-sky-700 hover:bg-sky-100 dark:text-sky-300 dark:hover:bg-slate-800"
           >
             <FolderKanban className="h-3.5 w-3.5" />
           </button>
           <button
-            title="临时连接（不保存）"
+            title={t("titleBar.quickConnectTooltip")}
             onClick={onOpenQuickConnect}
             className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-amber-600 hover:bg-amber-100 dark:text-amber-400 dark:hover:bg-slate-800"
           >
@@ -271,7 +273,7 @@ export const TitleBar: React.FC<Props> = ({
                         e.preventDefault();
                         onGroupContextMenu(e, group);
                       }}
-                      title={`分组「${group.name}」(${members.length})，点击折叠/展开，右键管理分组`}
+                      title={t("titleBar.groupTooltip", { name: group.name, count: members.length })}
                       style={{
                         backgroundColor: `${group.color}22`,
                         borderColor: `${group.color}66`,
@@ -298,7 +300,7 @@ export const TitleBar: React.FC<Props> = ({
               })}
 
               <button
-                title="新建连接"
+                title={t("titleBar.newConnection")}
                 onClick={onOpenManager}
                 className="mb-1 shrink-0 rounded p-1 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"
               >
@@ -319,7 +321,7 @@ export const TitleBar: React.FC<Props> = ({
                 </span>
               )}
               <span className="truncate font-medium text-slate-700 dark:text-slate-200">
-                {activeTab?.title ?? "起始页"}
+                {activeTab?.kind === "start" ? t("app.startTabTitle") : activeTab?.title ?? t("app.startTabTitle")}
               </span>
             </div>
           )}
@@ -329,8 +331,8 @@ export const TitleBar: React.FC<Props> = ({
           <button
             title={
               tabBarPosition === "top"
-                ? "切换为左侧垂直标签栏"
-                : "切换为顶部水平标签栏"
+                ? t("titleBar.switchToLeftTabs")
+                : t("titleBar.switchToTopTabs")
             }
             onClick={onToggleTabBarPosition}
             className={`rounded p-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 ${
@@ -346,7 +348,7 @@ export const TitleBar: React.FC<Props> = ({
             )}
           </button>
           <button
-            title="传输列表"
+            title={t("titleBar.transferList")}
             onClick={onToggleTransfer}
             className="relative rounded p-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
           >
@@ -356,14 +358,14 @@ export const TitleBar: React.FC<Props> = ({
             )}
           </button>
           <button
-            title="切换深色/浅色主题"
+            title={t("titleBar.toggleTheme")}
             onClick={onToggleDarkMode}
             className="rounded p-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
           >
             {darkMode ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
           </button>
           <button
-            title="设置"
+            title={t("titleBar.settings")}
             onClick={onOpenSettings}
             className="rounded p-1.5 text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
           >
@@ -373,14 +375,14 @@ export const TitleBar: React.FC<Props> = ({
           {tauri && !isMac && (
             <div className="ml-1 flex items-center border-l border-slate-300/80 pl-1 dark:border-slate-700">
               <button
-                title="最小化"
+                title={t("titleBar.minimize")}
                 onClick={() => getCurrentWindow().minimize().catch(() => {})}
                 className="flex h-7 w-7 items-center justify-center rounded text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
               >
                 <Minus className="h-3.5 w-3.5" />
               </button>
               <button
-                title={maximized ? "还原" : "最大化"}
+                title={maximized ? t("titleBar.restore") : t("titleBar.maximize")}
                 onClick={() =>
                   getCurrentWindow()
                     .toggleMaximize()
@@ -392,7 +394,7 @@ export const TitleBar: React.FC<Props> = ({
                 {maximized ? <Copy className="h-3 w-3" /> : <Square className="h-3 w-3" />}
               </button>
               <button
-                title="关闭"
+                title={t("titleBar.close")}
                 onClick={() => getCurrentWindow().close().catch(() => {})}
                 className="flex h-7 w-7 items-center justify-center rounded text-slate-600 hover:bg-rose-500 hover:text-white dark:text-slate-300 dark:hover:bg-rose-600"
               >

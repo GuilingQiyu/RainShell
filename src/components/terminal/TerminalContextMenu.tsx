@@ -14,6 +14,7 @@ import {
   Globe,
 } from "lucide-react";
 import { openSafeTerminalUrl } from "./terminalRegistry";
+import { useI18n } from "../../i18n";
 
 interface Props {
   x: number;
@@ -56,6 +57,7 @@ export const TerminalContextMenu: React.FC<Props> = ({
   onResetTerminal,
   onReconnect,
 }) => {
+  const { t } = useI18n();
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
 
@@ -141,7 +143,7 @@ export const TerminalContextMenu: React.FC<Props> = ({
       >
         <span className="flex items-center gap-2">
           <Copy className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-          复制
+          {t("terminalMenu.copy")}
         </span>
         <span className="font-mono text-[10px] text-slate-400">Ctrl+Shift+C</span>
       </button>
@@ -155,7 +157,7 @@ export const TerminalContextMenu: React.FC<Props> = ({
       >
         <span className="flex items-center gap-2">
           <ClipboardPaste className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-          粘贴
+          {t("terminalMenu.paste")}
         </span>
         <span className="font-mono text-[10px] text-slate-400">Ctrl+Shift+V</span>
       </button>
@@ -168,7 +170,7 @@ export const TerminalContextMenu: React.FC<Props> = ({
       >
         <span className="flex items-center gap-2">
           <TextSelect className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-          全选
+          {t("terminalMenu.selectAll")}
         </span>
       </button>
 
@@ -185,7 +187,7 @@ export const TerminalContextMenu: React.FC<Props> = ({
         >
           <span className="flex min-w-0 items-center gap-2">
             <Globe className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-            <span className="truncate">在浏览器中打开链接</span>
+            <span className="truncate">{t("terminalMenu.openLinkInBrowser")}</span>
           </span>
         </button>
       )}
@@ -199,7 +201,7 @@ export const TerminalContextMenu: React.FC<Props> = ({
         >
           <span className="flex min-w-0 items-center gap-2">
             <Search className="h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
-            <span className="truncate">搜索 “{searchPreview}”</span>
+            <span className="truncate">{t("terminalMenu.searchSelection", { text: searchPreview })}</span>
           </span>
         </button>
       )}
@@ -212,7 +214,7 @@ export const TerminalContextMenu: React.FC<Props> = ({
       >
         <span className="flex items-center gap-2">
           <Search className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-          搜索终端内容...
+          {t("terminalMenu.searchContent")}
         </span>
         <span className="font-mono text-[10px] text-slate-400">Ctrl+Shift+F</span>
       </button>
@@ -229,7 +231,7 @@ export const TerminalContextMenu: React.FC<Props> = ({
       >
         <span className="flex items-center gap-2">
           <Columns2 className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-          向右分屏
+          {t("terminalMenu.splitRight")}
         </span>
       </button>
       <button
@@ -241,7 +243,7 @@ export const TerminalContextMenu: React.FC<Props> = ({
       >
         <span className="flex items-center gap-2">
           <Rows2 className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-          向下分屏
+          {t("terminalMenu.splitDown")}
         </span>
       </button>
       {isSplit && (
@@ -255,7 +257,7 @@ export const TerminalContextMenu: React.FC<Props> = ({
           >
             <span className="flex items-center gap-2">
               <ExternalLink className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-              拆分为独立标签页
+              {t("terminalMenu.detachToTab")}
             </span>
           </button>
           <button
@@ -266,7 +268,7 @@ export const TerminalContextMenu: React.FC<Props> = ({
             className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-rose-600 transition hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
           >
             <X className="h-3.5 w-3.5" />
-            关闭当前分屏
+            {t("terminalMenu.closeSplit")}
           </button>
         </>
       )}
@@ -283,7 +285,7 @@ export const TerminalContextMenu: React.FC<Props> = ({
       >
         <span className="flex items-center gap-2">
           <Trash2 className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-          清空滚屏
+          {t("terminalMenu.clearScrollback")}
         </span>
       </button>
       <button
@@ -295,7 +297,7 @@ export const TerminalContextMenu: React.FC<Props> = ({
       >
         <span className="flex items-center gap-2">
           <RotateCcw className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-          重置终端
+          {t("terminalMenu.resetTerminal")}
         </span>
       </button>
       {showReconnect && (
@@ -307,7 +309,7 @@ export const TerminalContextMenu: React.FC<Props> = ({
           className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sky-600 transition hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-slate-700"
         >
           <RefreshCw className="h-3.5 w-3.5" />
-          重新连接会话
+          {t("terminalMenu.reconnectSession")}
         </button>
       )}
     </div>

@@ -31,6 +31,7 @@ import {
 import { TerminalContextMenu } from "./TerminalContextMenu";
 import { TerminalSearchBar } from "./TerminalSearchBar";
 import { hexToRgba } from "./terminalUtils";
+import { useI18n } from "../../i18n";
 
 interface Props {
   session: TerminalSessionMeta;
@@ -79,6 +80,7 @@ export const TerminalPane: React.FC<Props> = ({
   onDetachPane,
   onClosePane,
 }) => {
+  const { t } = useI18n();
   const slotRef = useRef<HTMLDivElement>(null);
   const [ctxMenu, setCtxMenu] = useState<{
     x: number;
@@ -243,7 +245,7 @@ export const TerminalPane: React.FC<Props> = ({
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
             <button
-              title="搜索此分屏终端内容 (Ctrl+Shift+F)"
+              title={t("terminal.searchPaneTooltip")}
               onClick={(e) => {
                 e.stopPropagation();
                 onFocus();
@@ -255,7 +257,7 @@ export const TerminalPane: React.FC<Props> = ({
               <Search className="h-3 w-3" />
             </button>
             <button
-              title="向右分屏（新建同主机连接）"
+              title={t("terminal.splitRightTooltip")}
               onClick={(e) => {
                 e.stopPropagation();
                 onSplitPane("horizontal");
@@ -265,7 +267,7 @@ export const TerminalPane: React.FC<Props> = ({
               <Columns2 className="h-3 w-3" />
             </button>
             <button
-              title="向下分屏（新建同主机连接）"
+              title={t("terminal.splitDownTooltip")}
               onClick={(e) => {
                 e.stopPropagation();
                 onSplitPane("vertical");
@@ -275,7 +277,7 @@ export const TerminalPane: React.FC<Props> = ({
               <Rows2 className="h-3 w-3" />
             </button>
             <button
-              title="拆分为独立标签页"
+              title={t("terminal.detachPaneTooltip")}
               onClick={(e) => {
                 e.stopPropagation();
                 onDetachPane();
@@ -285,7 +287,7 @@ export const TerminalPane: React.FC<Props> = ({
               <ExternalLink className="h-3 w-3" />
             </button>
             <button
-              title="关闭此分屏"
+              title={t("terminal.closePaneTooltip")}
               onClick={(e) => {
                 e.stopPropagation();
                 onClosePane();
@@ -302,17 +304,17 @@ export const TerminalPane: React.FC<Props> = ({
         <div className="flex shrink-0 items-center justify-between border-b border-slate-700 bg-slate-800/90 px-3 py-1.5 text-xs text-slate-200">
           <span className={session.status === "error" ? "text-rose-400" : "text-amber-300"}>
             {session.status === "error"
-              ? `连接失败: ${session.errorMessage || "未知错误"}`
-              : "SSH 会话已断开"}
+              ? t("terminal.connectFailed", { msg: session.errorMessage || t("common.unknownError") })
+              : t("terminal.sessionDisconnected")}
           </span>
           <button
             onClick={() => {
-              activeTerm?.writeln("\r\n\x1b[36m[RainShell]\x1b[0m 正在重新连接...");
+              activeTerm?.writeln(`\r\n\x1b[36m[RainShell]\x1b[0m ${t("terminal.reconnectingMsg")}`);
               onReconnect();
             }}
             className="rounded bg-sky-600 px-2.5 py-0.5 text-xs font-medium text-white hover:bg-sky-700"
           >
-            重新连接
+            {t("terminal.reconnectBtn")}
           </button>
         </div>
       )}
@@ -360,7 +362,7 @@ export const TerminalPane: React.FC<Props> = ({
 
         {!isSplit && !showCommandBar && !searchOpen && (
           <button
-            title="搜索终端内容 (Ctrl+Shift+F)"
+            title={t("terminal.searchTerminalTooltip")}
             onClick={(e) => {
               e.stopPropagation();
               onOpenSearch();
@@ -433,7 +435,7 @@ export const TerminalPane: React.FC<Props> = ({
           }}
           onReconnect={() => {
             const term = getTerminalController(session.sessionId)?.term;
-            term?.writeln("\r\n\x1b[36m[RainShell]\x1b[0m 正在重新连接...");
+            term?.writeln(`\r\n\x1b[36m[RainShell]\x1b[0m ${t("terminal.reconnectingMsg")}`);
             onReconnect();
           }}
         />

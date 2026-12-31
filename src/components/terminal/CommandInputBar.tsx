@@ -4,6 +4,7 @@ import { api, isTauriEnv } from "../../services/tauriApi";
 import type { SessionStatus } from "../../types";
 import { getTerminalController } from "./terminalRegistry";
 import { extractCdTargetFromCommandLine } from "./terminalUtils";
+import { useI18n } from "../../i18n";
 
 interface Props {
   sessionId: string;
@@ -22,6 +23,7 @@ export const CommandInputBar: React.FC<Props> = ({
   onTerminalCwdChange,
   onOpenTerminalSearch,
 }) => {
+  const { t } = useI18n();
   const [cmdInput, setCmdInput] = useState("");
   const [remoteHistory, setRemoteHistory] = useState<string[]>([]);
   const [historySources, setHistorySources] = useState<string[]>([]);
@@ -142,16 +144,16 @@ export const CommandInputBar: React.FC<Props> = ({
             setCmdInput(nextIdx >= 0 ? remoteHistory[nextIdx] : "");
           }
         }}
-        placeholder="命令输入（回车发送，↑/↓ 切换服务器历史，可切换广播至全部标签页）"
+        placeholder={t("cmdBar.placeholder")}
         className="flex-1 rounded bg-slate-900 px-2 py-1 font-mono text-xs text-slate-100 outline-none ring-1 ring-slate-700 focus:ring-sky-500"
       />
       <button
-        title="搜索终端内容 (Ctrl+Shift+F)"
+        title={t("cmdBar.searchTerminalTooltip")}
         onClick={onOpenTerminalSearch}
         className="inline-flex items-center gap-1 rounded border border-slate-600 px-2 py-1 hover:bg-slate-700"
       >
         <Search className="h-3.5 w-3.5" />
-        搜终端
+        {t("cmdBar.searchTerminalBtn")}
       </button>
       <div ref={historyContainerRef} className="relative">
         <button
@@ -172,7 +174,7 @@ export const CommandInputBar: React.FC<Props> = ({
           }`}
         >
           <History className="h-3.5 w-3.5" />
-          历史
+          {t("cmdBar.historyBtn")}
         </button>
 
         {showHistory && (
@@ -180,7 +182,7 @@ export const CommandInputBar: React.FC<Props> = ({
             <div className="flex items-center justify-between gap-2 border-b border-slate-700 bg-slate-800/80 px-2.5 py-1.5">
               <div className="flex min-w-0 items-center gap-1.5">
                 <span className="shrink-0 text-[11px] font-medium text-slate-200">
-                  服务器命令历史
+                  {t("cmdBar.remoteHistoryTitle")}
                 </span>
                 {historySources.length > 0 && (
                   <span
@@ -195,10 +197,10 @@ export const CommandInputBar: React.FC<Props> = ({
                 <span className="font-mono text-[10px] text-slate-400">
                   {historyFilter.trim()
                     ? `${filteredHistory.length}/${remoteHistory.length}`
-                    : `${remoteHistory.length} 条`}
+                    : t("cmdBar.historyCount", { count: remoteHistory.length })}
                 </span>
                 <button
-                  title="重新读取服务器历史文件"
+                  title={t("cmdBar.reloadHistoryTooltip")}
                   disabled={historyLoading || status !== "connected"}
                   onClick={loadRemoteHistory}
                   className="rounded p-1 text-slate-300 hover:bg-slate-700 disabled:opacity-40"
@@ -217,12 +219,12 @@ export const CommandInputBar: React.FC<Props> = ({
                   onKeyDown={(e) => {
                     if (e.key === "Escape") setShowHistory(false);
                   }}
-                  placeholder="搜索服务器历史命令..."
+                  placeholder={t("cmdBar.searchHistoryPlaceholder")}
                   className="w-full rounded bg-slate-800 py-1 pl-6 pr-6 font-mono text-[11px] text-slate-100 outline-none ring-1 ring-slate-700 focus:ring-sky-500"
                 />
                 {historyFilter && (
                   <button
-                    title="清空搜索"
+                    title={t("cmdBar.clearSearch")}
                     onClick={() => setHistoryFilter("")}
                     className="absolute right-1.5 rounded p-0.5 text-slate-400 hover:text-slate-200"
                   >
@@ -234,17 +236,17 @@ export const CommandInputBar: React.FC<Props> = ({
             <div className="max-h-56 overflow-y-auto p-1">
               {historyLoading && remoteHistory.length === 0 ? (
                 <div className="px-2 py-4 text-center text-[11px] text-slate-400">
-                  正在读取服务器历史文件...
+                  {t("cmdBar.loadingHistory")}
                 </div>
               ) : historyError && remoteHistory.length === 0 ? (
                 <div className="px-2 py-4 text-center text-[11px] text-rose-400">
-                  读取失败: {historyError}
+                  {t("cmdBar.loadFailed", { err: historyError })}
                 </div>
               ) : filteredHistory.length === 0 ? (
                 <div className="px-2 py-4 text-center text-[11px] text-slate-400">
                   {historyFilter.trim()
-                    ? "未找到匹配的服务器历史命令"
-                    : "服务器上暂无历史命令记录"}
+                    ? t("cmdBar.noMatchingHistory")
+                    : t("cmdBar.noHistory")}
                 </div>
               ) : (
                 filteredHistory.map((item, idx) => (
@@ -269,7 +271,7 @@ export const CommandInputBar: React.FC<Props> = ({
       </div>
       <button
         onClick={() => setBroadcastMode((v) => !v)}
-        title="向所有打开的终端标签页同时发送命令"
+        title={t("cmdBar.broadcastTooltip")}
         className={`inline-flex items-center gap-1 rounded border px-2 py-1 ${
           broadcastMode
             ? "border-amber-400 bg-amber-500/20 text-amber-300"
@@ -277,14 +279,14 @@ export const CommandInputBar: React.FC<Props> = ({
         }`}
       >
         <Radio className="h-3.5 w-3.5" />
-        {broadcastMode ? "广播开" : "单发"}
+        {broadcastMode ? t("cmdBar.broadcastOn") : t("cmdBar.singleSend")}
       </button>
       <button
         onClick={sendCommandBar}
         className="inline-flex items-center gap-1 rounded bg-sky-600 px-2.5 py-1 font-medium text-white hover:bg-sky-700"
       >
         <Send className="h-3.5 w-3.5" />
-        发送
+        {t("cmdBar.sendBtn")}
       </button>
     </div>
   );
