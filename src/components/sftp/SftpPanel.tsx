@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   RefreshCw,
   ArrowUp,
@@ -102,6 +102,11 @@ export const SftpPanel: React.FC<Props> = ({
     y: number;
     entry: RemoteFileEntry;
   } | null>(null);
+  const [contextMenuPos, setContextMenuPos] = useState<{ left: number; top: number }>({
+    left: 0,
+    top: 0,
+  });
+  const contextMenuRef = useRef<HTMLDivElement>(null);
 
   // Tree view state
   const [treeChildrenByPath, setTreeChildrenByPath] = useState<
@@ -143,6 +148,59 @@ export const SftpPanel: React.FC<Props> = ({
     window.addEventListener("mousedown", onMouseDown);
     return () => window.removeEventListener("mousedown", onMouseDown);
   }, [pathHistoryOpen]);
+
+  // Adaptively flip SFTP context menu upward/leftward when viewport space is tight
+  useLayoutEffect(() => {
+    if (!contextMenu) return;
+    const el = contextMenuRef.current;
+    if (!el) return;
+    const pad = 8;
+    const rect = el.getBoundingClientRect();
+    let left = contextMenu.x;
+    let top = contextMenu.y;
+
+    if (top + rect.height > window.innerHeight - pad) {
+      top = contextMenu.y - rect.height;
+    }
+    if (left + rect.width > window.innerWidth - pad) {
+      left = contextMenu.x - rect.width;
+    }
+
+    const maxLeft = Math.max(pad, window.innerWidth - rect.width - pad);
+    const maxTop = Math.max(pad, window.innerHeight - rect.height - pad);
+    setContextMenuPos({
+      left: Math.min(Math.max(pad, left), maxLeft),
+      top: Math.min(Math.max(pad, top), maxTop),
+    });
+  }, [contextMenu]);
+
+  // Dismiss SFTP context menu when clicking anywhere outside (capture phase), pressing Esc, or losing focus
+  useEffect(() => {
+    if (!contextMenu) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (
+        contextMenuRef.current &&
+        !contextMenuRef.current.contains(e.target as Node)
+      ) {
+        setContextMenu(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setContextMenu(null);
+    };
+    const onClose = () => setContextMenu(null);
+
+    window.addEventListener("mousedown", onMouseDown, true);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("blur", onClose);
+    window.addEventListener("resize", onClose);
+    return () => {
+      window.removeEventListener("mousedown", onMouseDown, true);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("blur", onClose);
+      window.removeEventListener("resize", onClose);
+    };
+  }, [contextMenu]);
 
   const fetchTreeDirOnly = useCallback(
     async (targetPath: string) => {
@@ -466,7 +524,9 @@ export const SftpPanel: React.FC<Props> = ({
 
   const handleEntryContextMenu = (e: React.MouseEvent, entry: RemoteFileEntry) => {
     e.preventDefault();
+    e.stopPropagation();
     setSelectedPath(entry.path);
+    setContextMenuPos({ left: e.clientX, top: e.clientY });
     setContextMenu({ x: e.clientX, y: e.clientY, entry });
   };
 
@@ -759,8 +819,14 @@ export const SftpPanel: React.FC<Props> = ({
       {/* Right-click context menu */}
       {contextMenu && (
         <div
-          style={{ top: contextMenu.y, left: contextMenu.x }}
-          className="fixed z-50 w-44 rounded-lg border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-700 dark:bg-slate-800"
+          ref={contextMenuRef}
+          style={{ top: contextMenuPos.top, left: contextMenuPos.left }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+          className="fixed z-[120] max-h-[calc(100vh-16px)] w-44 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-700 dark:bg-slate-800"
         >
           {[
             {

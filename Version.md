@@ -12,6 +12,13 @@
 - **Bilingual Documentation (`README.md` / `README.zh-CN.md`, `Version.md` / `Version.zh-CN.md`)**:
   - Added full English and Simplified Chinese versions of `README` and `Version` with English as the default repository homepage and top-left language switch links.
 
+### Bug Fixes
+- **SFTP Context Menu Adaptive Positioning & Outside-Click Dismiss (`SftpPanel.tsx`)**:
+  - Automatically flips the SFTP right-click context menu upward (and leftward near the right window edge) when viewport space below is insufficient, preventing menu items from being clipped at the bottom of the window.
+  - Fixed an issue where clicking outside the context menu did not dismiss it: now closes reliably on clicking anywhere outside (capture-phase listener), pressing `Esc`, or losing window focus.
+- **i18n Polish (`MonitorSidebar.tsx` + `SshImportModal.tsx`)**:
+  - Localized server uptime formatting and synchronized the default SSH import folder name when switching interface language.
+
 ---
 
 ## v0.3.2 (2026-12-28)
