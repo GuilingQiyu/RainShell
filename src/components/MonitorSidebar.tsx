@@ -3,7 +3,7 @@ import { Copy, Check, Cpu, Scale, HardDrive, Network, Gauge, Route } from "lucid
 import type { DisplayItemsConfig, ServerMetrics } from "../types";
 import { api, formatBytes } from "../services/tauriApi";
 import { DEFAULT_DISPLAY_ITEMS } from "../themes/presets";
-import { useI18n } from "../i18n";
+import { formatLocalizedUptime, useI18n } from "../i18n";
 
 interface Props {
   metrics: ServerMetrics | null;
@@ -81,7 +81,7 @@ export const MonitorSidebar: React.FC<Props> = ({
   onOpenTracerouteTab,
   onOpenSpeedTest,
 }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [copied, setCopied] = useState(false);
   const [sortBy, setSortBy] = useState<"cpu" | "mem">("cpu");
   const [selectedNic, setSelectedNic] = useState<string>("");
@@ -143,7 +143,7 @@ export const MonitorSidebar: React.FC<Props> = ({
       {/* Uptime & Load */}
       {displayItems.showUptimeLoad && (
         <div className="mb-2 space-y-0.5 text-slate-600 dark:text-slate-400">
-          <div>{t("monitor.uptime")} {metrics?.uptimeText ?? "-"}</div>
+          <div>{t("monitor.uptime")} {formatLocalizedUptime(metrics?.uptimeText, locale)}</div>
           <div className="font-mono">
             {t("monitor.load")}{" "}
             {metrics

@@ -1,7 +1,7 @@
 import React from "react";
 import { X, Server } from "lucide-react";
 import type { SystemInfoDetail } from "../types";
-import { useI18n } from "../i18n";
+import { formatLocalizedUptime, useI18n } from "../i18n";
 
 interface Props {
   open: boolean;
@@ -10,7 +10,7 @@ interface Props {
 }
 
 export const SystemInfoModal: React.FC<Props> = ({ open, info, onClose }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   if (!open) return null;
 
   const rows = info
@@ -24,7 +24,7 @@ export const SystemInfoModal: React.FC<Props> = ({ open, info, onClose }) => {
         [t("systemInfo.swap"), `${(info.swapTotalMb / 1024).toFixed(2)} GB`],
         [t("systemInfo.virtualization"), info.virtualization],
         [t("systemInfo.ipAddresses"), info.ipAddresses.join(", ") || "-"],
-        [t("systemInfo.uptime"), info.uptimeText],
+        [t("systemInfo.uptime"), formatLocalizedUptime(info.uptimeText, locale)],
       ]
     : [];
 

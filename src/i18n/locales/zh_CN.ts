@@ -264,6 +264,10 @@ export const zh_CN = {
   // Monitor Sidebar
   "monitor.systemInfo": "系统信息",
   "monitor.uptime": "运行",
+  "monitor.uptimeDaysHours": "{days} 天 {hours} 小时",
+  "monitor.uptimeHoursMins": "{hours} 小时 {mins} 分钟",
+  "monitor.uptimeMins": "{mins} 分钟",
+  "monitor.disabled": "监控已禁用",
   "monitor.load": "负载",
   "monitor.mem": "内存",
   "monitor.swap": "交换",

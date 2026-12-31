@@ -87,6 +87,41 @@ export function tGlobal(
   return translate(activeLocale, key, params);
 }
 
+/**
+ * Localizes backend-formatted uptime strings (e.g. "2 天 0 小时", "3 小时 15 分钟",
+ * "12 分钟", "监控已禁用") according to the active locale.
+ */
+export function formatLocalizedUptime(
+  raw?: string | null,
+  locale: Locale = activeLocale
+): string {
+  if (!raw) return "-";
+  const trimmed = raw.trim();
+  if (!trimmed) return "-";
+  if (trimmed === "监控已禁用") {
+    return translate(locale, "monitor.disabled");
+  }
+  const dh = trimmed.match(/^(\d+)\s*天\s*(\d+)\s*小时$/);
+  if (dh) {
+    return translate(locale, "monitor.uptimeDaysHours", {
+      days: dh[1],
+      hours: dh[2],
+    });
+  }
+  const hm = trimmed.match(/^(\d+)\s*小时\s*(\d+)\s*分钟$/);
+  if (hm) {
+    return translate(locale, "monitor.uptimeHoursMins", {
+      hours: hm[1],
+      mins: hm[2],
+    });
+  }
+  const m = trimmed.match(/^(\d+)\s*分钟$/);
+  if (m) {
+    return translate(locale, "monitor.uptimeMins", { mins: m[1] });
+  }
+  return trimmed;
+}
+
 interface I18nContextValue {
   language: AppLanguage;
   locale: Locale;

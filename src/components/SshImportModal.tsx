@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import type { ConnectionFolder, ConnectionProfile, SshDirScanReport, SshImportCandidate } from "../types";
 import { api, isTauriEnv } from "../services/tauriApi";
-import { useI18n } from "../i18n";
+import { LOCALE_MESSAGES, useI18n } from "../i18n";
 
 interface Props {
   open: boolean;
@@ -29,7 +29,7 @@ export const SshImportModal: React.FC<Props> = ({
   onClose,
   onImported,
 }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [report, setReport] = useState<SshDirScanReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -84,6 +84,15 @@ export const SshImportModal: React.FC<Props> = ({
     },
     [existingSignatures]
   );
+
+  useEffect(() => {
+    const defaultNames = new Set(
+      Object.values(LOCALE_MESSAGES).map((dict) => dict["sshImport.defaultNewFolder"])
+    );
+    setNewFolderName((prev) =>
+      !prev.trim() || defaultNames.has(prev) ? t("sshImport.defaultNewFolder") : prev
+    );
+  }, [locale, open, t]);
 
   useEffect(() => {
     if (open) {

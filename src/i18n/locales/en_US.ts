@@ -266,6 +266,10 @@ export const en_US: Record<TranslationKey, string> = {
   // Monitor Sidebar
   "monitor.systemInfo": "System Info",
   "monitor.uptime": "Uptime",
+  "monitor.uptimeDaysHours": "{days}d {hours}h",
+  "monitor.uptimeHoursMins": "{hours}h {mins}m",
+  "monitor.uptimeMins": "{mins}m",
+  "monitor.disabled": "Monitoring disabled",
   "monitor.load": "Load",
   "monitor.mem": "RAM",
   "monitor.swap": "Swap",
